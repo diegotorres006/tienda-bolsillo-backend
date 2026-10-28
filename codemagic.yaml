@@ -1,0 +1,37 @@
+workflows:
+  ios-workflow:
+    name: Default Workflow
+    max_build_duration: 60
+    working_directory: src/tienda_bolsillo
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      groups:
+        - ios_signing
+      vars:
+        BUNDLE_ID: "com.tienda.bolsillo"
+      flutter: stable
+    scripts:
+      - name: Get Flutter packages
+        script: flutter packages pub get
+      - name: Initialize keychain
+        script: keychain initialize
+      - name: Fetch signing files (creates certificate/profile if needed)
+        script: |
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create --certificate-key "$CERTIFICATE_PRIVATE_KEY"
+      - name: Add certificates to keychain
+        script: keychain add-certificates
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Flutter build ipa
+        script: |
+          flutter build ipa --release \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - flutter_drive.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

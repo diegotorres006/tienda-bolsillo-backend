@@ -1,0 +1,71 @@
+.vscode/
+.idea/
+.directory
+.claude*
+
+# FVM Version Cache
+.fvm/
+src/tienda_bolsillo/.fvm/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editores / IDEs
+*.swp
+*.swo
+*.tmp
+
+# Python / FastAPI / uv
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.pyre/
+
+# Node / frontend tools
+node_modules/
+.npm/
+.pnpm-store/
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-collect-dependencies
+**/ios/Pods/
+**/android/.gradle/
+**/android/local.properties
+**/android/key.properties
+**/android/app/release/
+**/android/app/debug/
+**/android/*.keystore
+**/macos/Flutter/GeneratedPluginRegistrant.swift
+**/windows/flutter/generated_plugin_registrant.cc
+**/linux/flutter/generated_plugin_registrant.cc
+
+# Docker / entorno
+.env
+.env.*
+*.log
+
+# Artefactos de compilación
+/dist/
+/coverage/
+*.tar.gz
+*.zip

@@ -1,0 +1,556 @@
+<?xml version="1.0" ?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_RegistroToBe" targetNamespace="http://bpmn.io/schema/bpmn" exporter="tienda-bolsillo-docs" exporterVersion="1.0">
+  <bpmn:collaboration id="Collaboration_RegistroToBe">
+    <bpmn:participant id="Participant_Registro" name="Registro de Usuario — TO-BE (patrón TaskRabbit + ApiConsult)" processRef="Process_Registro"/>
+    <bpmn:participant id="Participant_ApiConsult" name="ApiConsult — API externa (Ecuador)" processRef="Process_ApiConsult"/>
+    <bpmn:messageFlow id="MsgFlow_Cliente" name="Consulta cédula (síncrona)" sourceRef="Task_ValidaCliente" targetRef="Task_ApiConsult"/>
+    <bpmn:messageFlow id="MsgFlow_Proveedor" name="Consulta RUC (síncrona)" sourceRef="Task_ValidaProveedor" targetRef="Task_ApiConsult"/>
+  </bpmn:collaboration>
+  <bpmn:process id="Process_Registro" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="Lane_Usuario" name="Usuario (App Flutter)">
+        <bpmn:flowNodeRef>StartEvent_1</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_EligeTipo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Tipo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_FormCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_ErrValidoCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_IngresaOtpCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_ErrCodigoCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_SuccessCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_FormProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_ErrValidoProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_IngresaOtpProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_ErrCodigoProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_AccedePanel</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_CompletaAhora</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_QuedaIncompleto</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CompletaPerfil</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_EnviadoRevision</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Backend" name="Backend — tdservice API">
+        <bpmn:flowNodeRef>Task_ValidaCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ValidoCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_EnviaOtpCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CreaCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_CodigoCliente</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ValidaProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_ValidoProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_EnviaOtpProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CreaProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_CodigoProveedor</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_EnviaRevision</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="StartEvent_1" name="Usuario toca “Crear cuenta”">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:task id="Task_EligeTipo" name="Elige tipo de cuenta: Cliente o Mi Negocio&#10;(RegistroSeleccionScreen)">
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Tipo" name="¿Cliente o&#10;Mi Negocio?">
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:outgoing>Flow_3</bpmn:outgoing>
+      <bpmn:outgoing>Flow_4</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_FormCliente" name="Registro mínimo: acceso (email/contraseña),&#10;datos personales y N° de cédula&#10;(sin adjuntar documento)">
+      <bpmn:incoming>Flow_3</bpmn:incoming>
+      <bpmn:outgoing>Flow_5</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_ValidaCliente" name="Verifica duplicados y solicita&#10;validación de cédula a ApiConsult">
+      <bpmn:incoming>Flow_5</bpmn:incoming>
+      <bpmn:outgoing>Flow_6</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_ValidoCliente" name="¿Cédula válida,&#10;coincide y disponible?">
+      <bpmn:incoming>Flow_6</bpmn:incoming>
+      <bpmn:outgoing>Flow_7</bpmn:outgoing>
+      <bpmn:outgoing>Flow_8</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_ErrValidoCliente" name="Error: cédula inválida,&#10;no coincide o duplicada&#10;(usuario corrige)">
+      <bpmn:incoming>Flow_7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_EnviaOtpCliente" name="Envía código OTP&#10;por email">
+      <bpmn:incoming>Flow_8</bpmn:incoming>
+      <bpmn:outgoing>Flow_9</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_IngresaOtpCliente" name="Ingresa código OTP&#10;recibido por correo">
+      <bpmn:incoming>Flow_9</bpmn:incoming>
+      <bpmn:outgoing>Flow_10</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_CreaCliente" name="Verifica código y crea cuenta&#10;INSERT Usuario + Cliente — estado ACTIVO">
+      <bpmn:incoming>Flow_10</bpmn:incoming>
+      <bpmn:outgoing>Flow_11</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_CodigoCliente" name="¿Código correcto&#10;y vigente?">
+      <bpmn:incoming>Flow_11</bpmn:incoming>
+      <bpmn:outgoing>Flow_12</bpmn:outgoing>
+      <bpmn:outgoing>Flow_13</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_ErrCodigoCliente" name="Error: código incorrecto&#10;o expirado (reintenta o&#10;reenvía código)">
+      <bpmn:incoming>Flow_12</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="End_SuccessCliente" name="Cuenta Cliente ACTIVA —&#10;puede publicar solicitudes&#10;de inmediato (sin PDF)">
+      <bpmn:incoming>Flow_13</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_FormProveedor" name="Registro mínimo: acceso, RUC,&#10;nombre del negocio y categoría&#10;(sin local, representante, banco ni documentos)">
+      <bpmn:incoming>Flow_4</bpmn:incoming>
+      <bpmn:outgoing>Flow_14</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_ValidaProveedor" name="Verifica duplicados y solicita&#10;validación de RUC a ApiConsult">
+      <bpmn:incoming>Flow_14</bpmn:incoming>
+      <bpmn:outgoing>Flow_15</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_ValidoProveedor" name="¿RUC válido,&#10;activo y disponible?">
+      <bpmn:incoming>Flow_15</bpmn:incoming>
+      <bpmn:outgoing>Flow_16</bpmn:outgoing>
+      <bpmn:outgoing>Flow_17</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_ErrValidoProveedor" name="Error: RUC inválido,&#10;inactivo o duplicado&#10;(usuario corrige)">
+      <bpmn:incoming>Flow_16</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_EnviaOtpProveedor" name="Envía código OTP&#10;por email">
+      <bpmn:incoming>Flow_17</bpmn:incoming>
+      <bpmn:outgoing>Flow_18</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_IngresaOtpProveedor" name="Ingresa código OTP&#10;recibido por correo">
+      <bpmn:incoming>Flow_18</bpmn:incoming>
+      <bpmn:outgoing>Flow_19</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_CreaProveedor" name="Verifica código y crea cuenta&#10;INSERT Usuario + Proveedor&#10;estado PERFIL_INCOMPLETO">
+      <bpmn:incoming>Flow_19</bpmn:incoming>
+      <bpmn:outgoing>Flow_20</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_CodigoProveedor" name="¿Código correcto&#10;y vigente?">
+      <bpmn:incoming>Flow_20</bpmn:incoming>
+      <bpmn:outgoing>Flow_21</bpmn:outgoing>
+      <bpmn:outgoing>Flow_22</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_ErrCodigoProveedor" name="Error: código incorrecto&#10;o expirado (reintenta o&#10;reenvía código)">
+      <bpmn:incoming>Flow_21</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_AccedePanel" name="Accede a su panel: explora solicitudes,&#10;pero NO aparece para clientes&#10;ni puede enviar ofertas">
+      <bpmn:incoming>Flow_22</bpmn:incoming>
+      <bpmn:outgoing>Flow_23</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_CompletaAhora" name="¿Completa el&#10;perfil ahora?">
+      <bpmn:incoming>Flow_23</bpmn:incoming>
+      <bpmn:outgoing>Flow_24</bpmn:outgoing>
+      <bpmn:outgoing>Flow_25</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_QuedaIncompleto" name="Queda en PERFIL_INCOMPLETO —&#10;puede completarlo después&#10;desde su panel">
+      <bpmn:incoming>Flow_24</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_CompletaPerfil" name="Completa perfil de negocio: local (GPS),&#10;representante legal, datos bancarios&#10;y documentos (RUC, cédula rep., cert. bancario)">
+      <bpmn:incoming>Flow_25</bpmn:incoming>
+      <bpmn:outgoing>Flow_26</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_EnviaRevision" name="Valida y envía a revisión administrativa&#10;(proceso de aprobación existente, sin cambios)&#10;→ estado PENDIENTE">
+      <bpmn:incoming>Flow_26</bpmn:incoming>
+      <bpmn:outgoing>Flow_27</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="End_EnviadoRevision" name="Perfil enviado a revisión —&#10;al aprobarse queda ACTIVO&#10;y visible para clientes">
+      <bpmn:incoming>Flow_27</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_1" targetRef="Task_EligeTipo"/>
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_EligeTipo" targetRef="Gateway_Tipo"/>
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Gateway_Tipo" targetRef="Task_FormCliente" name="Cliente"/>
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="Gateway_Tipo" targetRef="Task_FormProveedor" name="Mi Negocio"/>
+    <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_FormCliente" targetRef="Task_ValidaCliente"/>
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="Task_ValidaCliente" targetRef="Gateway_ValidoCliente"/>
+    <bpmn:sequenceFlow id="Flow_7" sourceRef="Gateway_ValidoCliente" targetRef="End_ErrValidoCliente" name="No"/>
+    <bpmn:sequenceFlow id="Flow_8" sourceRef="Gateway_ValidoCliente" targetRef="Task_EnviaOtpCliente" name="Sí"/>
+    <bpmn:sequenceFlow id="Flow_9" sourceRef="Task_EnviaOtpCliente" targetRef="Task_IngresaOtpCliente"/>
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="Task_IngresaOtpCliente" targetRef="Task_CreaCliente"/>
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="Task_CreaCliente" targetRef="Gateway_CodigoCliente"/>
+    <bpmn:sequenceFlow id="Flow_12" sourceRef="Gateway_CodigoCliente" targetRef="End_ErrCodigoCliente" name="No"/>
+    <bpmn:sequenceFlow id="Flow_13" sourceRef="Gateway_CodigoCliente" targetRef="End_SuccessCliente" name="Sí"/>
+    <bpmn:sequenceFlow id="Flow_14" sourceRef="Task_FormProveedor" targetRef="Task_ValidaProveedor"/>
+    <bpmn:sequenceFlow id="Flow_15" sourceRef="Task_ValidaProveedor" targetRef="Gateway_ValidoProveedor"/>
+    <bpmn:sequenceFlow id="Flow_16" sourceRef="Gateway_ValidoProveedor" targetRef="End_ErrValidoProveedor" name="No"/>
+    <bpmn:sequenceFlow id="Flow_17" sourceRef="Gateway_ValidoProveedor" targetRef="Task_EnviaOtpProveedor" name="Sí"/>
+    <bpmn:sequenceFlow id="Flow_18" sourceRef="Task_EnviaOtpProveedor" targetRef="Task_IngresaOtpProveedor"/>
+    <bpmn:sequenceFlow id="Flow_19" sourceRef="Task_IngresaOtpProveedor" targetRef="Task_CreaProveedor"/>
+    <bpmn:sequenceFlow id="Flow_20" sourceRef="Task_CreaProveedor" targetRef="Gateway_CodigoProveedor"/>
+    <bpmn:sequenceFlow id="Flow_21" sourceRef="Gateway_CodigoProveedor" targetRef="End_ErrCodigoProveedor" name="No"/>
+    <bpmn:sequenceFlow id="Flow_22" sourceRef="Gateway_CodigoProveedor" targetRef="Task_AccedePanel" name="Sí"/>
+    <bpmn:sequenceFlow id="Flow_23" sourceRef="Task_AccedePanel" targetRef="Gateway_CompletaAhora"/>
+    <bpmn:sequenceFlow id="Flow_24" sourceRef="Gateway_CompletaAhora" targetRef="End_QuedaIncompleto" name="No"/>
+    <bpmn:sequenceFlow id="Flow_25" sourceRef="Gateway_CompletaAhora" targetRef="Task_CompletaPerfil" name="Sí"/>
+    <bpmn:sequenceFlow id="Flow_26" sourceRef="Task_CompletaPerfil" targetRef="Task_EnviaRevision"/>
+    <bpmn:sequenceFlow id="Flow_27" sourceRef="Task_EnviaRevision" targetRef="End_EnviadoRevision"/>
+  </bpmn:process>
+  <bpmn:process id="Process_ApiConsult" isExecutable="false">
+    <bpmn:task id="Task_ApiConsult" name="ApiConsult: valida cédula/RUC en tiempo real&#10;contra Registro Civil / SRI&#10;($0.02–0.05 por consulta)"/>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_RegistroToBe">
+      <bpmndi:BPMNShape id="Participant_Registro_di" bpmnElement="Participant_Registro" isHorizontal="true">
+        <dc:Bounds x="0" y="0" width="3300" height="760"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Usuario_di" bpmnElement="Lane_Usuario" isHorizontal="true">
+        <dc:Bounds x="30" y="0" width="3270" height="380"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Backend_di" bpmnElement="Lane_Backend" isHorizontal="true">
+        <dc:Bounds x="30" y="380" width="3270" height="380"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Participant_ApiConsult_di" bpmnElement="Participant_ApiConsult" isHorizontal="true">
+        <dc:Bounds x="700" y="830" width="500" height="150"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1">
+        <dc:Bounds x="60" y="177" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="20" y="217" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_EligeTipo_di" bpmnElement="Task_EligeTipo">
+        <dc:Bounds x="150" y="155" width="200" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="150" y="239" width="200" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Tipo_di" bpmnElement="Gateway_Tipo">
+        <dc:Bounds x="400" y="170" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="400" y="224" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_FormCliente_di" bpmnElement="Task_FormCliente">
+        <dc:Bounds x="500" y="50" width="230" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="500" y="134" width="230" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ValidaCliente_di" bpmnElement="Task_ValidaCliente">
+        <dc:Bounds x="800" y="420" width="260" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="800" y="504" width="260" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ValidoCliente_di" bpmnElement="Gateway_ValidoCliente">
+        <dc:Bounds x="1120" y="435" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1120" y="489" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_ErrValidoCliente_di" bpmnElement="End_ErrValidoCliente">
+        <dc:Bounds x="1110" y="145" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1070" y="185" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_EnviaOtpCliente_di" bpmnElement="Task_EnviaOtpCliente">
+        <dc:Bounds x="1230" y="420" width="190" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1230" y="504" width="190" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_IngresaOtpCliente_di" bpmnElement="Task_IngresaOtpCliente">
+        <dc:Bounds x="1480" y="50" width="190" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1480" y="134" width="190" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CreaCliente_di" bpmnElement="Task_CreaCliente">
+        <dc:Bounds x="1730" y="420" width="270" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1730" y="504" width="270" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_CodigoCliente_di" bpmnElement="Gateway_CodigoCliente">
+        <dc:Bounds x="2060" y="435" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2060" y="489" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_ErrCodigoCliente_di" bpmnElement="End_ErrCodigoCliente">
+        <dc:Bounds x="2050" y="145" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2010" y="185" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_SuccessCliente_di" bpmnElement="End_SuccessCliente">
+        <dc:Bounds x="2170" y="72" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2130" y="112" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_FormProveedor_di" bpmnElement="Task_FormProveedor">
+        <dc:Bounds x="500" y="260" width="230" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="500" y="344" width="230" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ValidaProveedor_di" bpmnElement="Task_ValidaProveedor">
+        <dc:Bounds x="800" y="610" width="260" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="800" y="694" width="260" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_ValidoProveedor_di" bpmnElement="Gateway_ValidoProveedor">
+        <dc:Bounds x="1120" y="625" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1120" y="679" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_ErrValidoProveedor_di" bpmnElement="End_ErrValidoProveedor">
+        <dc:Bounds x="1110" y="195" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1070" y="235" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_EnviaOtpProveedor_di" bpmnElement="Task_EnviaOtpProveedor">
+        <dc:Bounds x="1230" y="610" width="190" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1230" y="694" width="190" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_IngresaOtpProveedor_di" bpmnElement="Task_IngresaOtpProveedor">
+        <dc:Bounds x="1480" y="260" width="190" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1480" y="344" width="190" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CreaProveedor_di" bpmnElement="Task_CreaProveedor">
+        <dc:Bounds x="1730" y="610" width="270" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1730" y="694" width="270" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_CodigoProveedor_di" bpmnElement="Gateway_CodigoProveedor">
+        <dc:Bounds x="2060" y="625" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2060" y="679" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_ErrCodigoProveedor_di" bpmnElement="End_ErrCodigoProveedor">
+        <dc:Bounds x="2050" y="195" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2010" y="235" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_AccedePanel_di" bpmnElement="Task_AccedePanel">
+        <dc:Bounds x="2170" y="260" width="230" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2170" y="344" width="230" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_CompletaAhora_di" bpmnElement="Gateway_CompletaAhora">
+        <dc:Bounds x="2450" y="275" width="50" height="50"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2450" y="329" width="50" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_QuedaIncompleto_di" bpmnElement="End_QuedaIncompleto">
+        <dc:Bounds x="2450" y="195" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2410" y="235" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_CompletaPerfil_di" bpmnElement="Task_CompletaPerfil">
+        <dc:Bounds x="2560" y="260" width="260" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2560" y="344" width="260" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_EnviaRevision_di" bpmnElement="Task_EnviaRevision">
+        <dc:Bounds x="2870" y="610" width="300" height="80"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2870" y="694" width="300" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_EnviadoRevision_di" bpmnElement="End_EnviadoRevision">
+        <dc:Bounds x="3220" y="282" width="36" height="36"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="3180" y="322" width="116" height="40"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_ApiConsult_di" bpmnElement="Task_ApiConsult">
+        <dc:Bounds x="850" y="865" width="320" height="80"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="96" y="195.0"/>
+        <di:waypoint x="150" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="350" y="195.0"/>
+        <di:waypoint x="400" y="195.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
+        <di:waypoint x="450" y="195"/>
+        <di:waypoint x="475" y="195"/>
+        <di:waypoint x="475" y="90"/>
+        <di:waypoint x="500" y="90"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="460" y="74" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4">
+        <di:waypoint x="450" y="195"/>
+        <di:waypoint x="475" y="195"/>
+        <di:waypoint x="475" y="300"/>
+        <di:waypoint x="500" y="300"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="460" y="284" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5">
+        <di:waypoint x="730" y="90"/>
+        <di:waypoint x="765" y="90"/>
+        <di:waypoint x="765" y="460"/>
+        <di:waypoint x="800" y="460"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6">
+        <di:waypoint x="1060" y="460.0"/>
+        <di:waypoint x="1120" y="460.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7">
+        <di:waypoint x="1145" y="435"/>
+        <di:waypoint x="1145" y="181"/>
+        <di:waypoint x="1128" y="181"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1130" y="165" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8">
+        <di:waypoint x="1170" y="460.0"/>
+        <di:waypoint x="1230" y="460.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1215" y="444.0" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9">
+        <di:waypoint x="1420" y="460"/>
+        <di:waypoint x="1450" y="460"/>
+        <di:waypoint x="1450" y="90"/>
+        <di:waypoint x="1480" y="90"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10">
+        <di:waypoint x="1670" y="90"/>
+        <di:waypoint x="1700" y="90"/>
+        <di:waypoint x="1700" y="460"/>
+        <di:waypoint x="1730" y="460"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11">
+        <di:waypoint x="2000" y="460.0"/>
+        <di:waypoint x="2060" y="460.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_12_di" bpmnElement="Flow_12">
+        <di:waypoint x="2085" y="435"/>
+        <di:waypoint x="2085" y="181"/>
+        <di:waypoint x="2068" y="181"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2070" y="165" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_13_di" bpmnElement="Flow_13">
+        <di:waypoint x="2110" y="460"/>
+        <di:waypoint x="2188" y="460"/>
+        <di:waypoint x="2188" y="72"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2173" y="444" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_14_di" bpmnElement="Flow_14">
+        <di:waypoint x="730" y="300"/>
+        <di:waypoint x="765" y="300"/>
+        <di:waypoint x="765" y="650"/>
+        <di:waypoint x="800" y="650"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_15_di" bpmnElement="Flow_15">
+        <di:waypoint x="1060" y="650.0"/>
+        <di:waypoint x="1120" y="650.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_16_di" bpmnElement="Flow_16">
+        <di:waypoint x="1145" y="625"/>
+        <di:waypoint x="1145" y="231"/>
+        <di:waypoint x="1128" y="231"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1130" y="215" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_17_di" bpmnElement="Flow_17">
+        <di:waypoint x="1170" y="650.0"/>
+        <di:waypoint x="1230" y="650.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1215" y="634.0" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_18_di" bpmnElement="Flow_18">
+        <di:waypoint x="1420" y="650"/>
+        <di:waypoint x="1450" y="650"/>
+        <di:waypoint x="1450" y="300"/>
+        <di:waypoint x="1480" y="300"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_19_di" bpmnElement="Flow_19">
+        <di:waypoint x="1670" y="300"/>
+        <di:waypoint x="1700" y="300"/>
+        <di:waypoint x="1700" y="650"/>
+        <di:waypoint x="1730" y="650"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_20_di" bpmnElement="Flow_20">
+        <di:waypoint x="2000" y="650.0"/>
+        <di:waypoint x="2060" y="650.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_21_di" bpmnElement="Flow_21">
+        <di:waypoint x="2085" y="625"/>
+        <di:waypoint x="2085" y="231"/>
+        <di:waypoint x="2068" y="231"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2070" y="215" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_22_di" bpmnElement="Flow_22">
+        <di:waypoint x="2110" y="650"/>
+        <di:waypoint x="2285" y="650"/>
+        <di:waypoint x="2285" y="260"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2270" y="634" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_23_di" bpmnElement="Flow_23">
+        <di:waypoint x="2400" y="300.0"/>
+        <di:waypoint x="2450" y="300.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_24_di" bpmnElement="Flow_24">
+        <di:waypoint x="2475" y="275"/>
+        <di:waypoint x="2475" y="231"/>
+        <di:waypoint x="2468" y="231"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2460" y="215" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_25_di" bpmnElement="Flow_25">
+        <di:waypoint x="2500" y="300.0"/>
+        <di:waypoint x="2560" y="300.0"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2545" y="284.0" width="40" height="16"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_26_di" bpmnElement="Flow_26">
+        <di:waypoint x="2820" y="300"/>
+        <di:waypoint x="2845" y="300"/>
+        <di:waypoint x="2845" y="650"/>
+        <di:waypoint x="2870" y="650"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_27_di" bpmnElement="Flow_27">
+        <di:waypoint x="3170" y="650"/>
+        <di:waypoint x="3238" y="650"/>
+        <di:waypoint x="3238" y="282"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MsgFlow_Cliente_di" bpmnElement="MsgFlow_Cliente">
+        <di:waypoint x="930" y="500"/>
+        <di:waypoint x="950" y="865"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="890" y="845" width="140" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MsgFlow_Proveedor_di" bpmnElement="MsgFlow_Proveedor">
+        <di:waypoint x="930" y="690"/>
+        <di:waypoint x="1070" y="865"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1010" y="845" width="140" height="28"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

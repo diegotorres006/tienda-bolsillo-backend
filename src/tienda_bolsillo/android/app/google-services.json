@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "111879413420",
+    "project_id": "tiendabolsillo-be5ed",
+    "storage_bucket": "tiendabolsillo-be5ed.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:111879413420:android:87d1b54128251515178909",
+        "android_client_info": {
+          "package_name": "com.dk.tiendabolsillo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGQ9600frL_T1CYNgurX3VKVkEh3NfLew"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:111879413420:android:ac76b5b6487d2913178909",
+        "android_client_info": {
+          "package_name": "com.example.flutter_call_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGQ9600frL_T1CYNgurX3VKVkEh3NfLew"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:111879413420:android:a5f8c3132b91b37d178909",
+        "android_client_info": {
+          "package_name": "com.example.tienda_bolsillo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGQ9600frL_T1CYNgurX3VKVkEh3NfLew"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,25 @@
+{
+    "flutter": {
+        "platforms": {
+            "android": {
+                "default": {
+                    "projectId": "tiendabolsillo-be5ed",
+                    "appId": "1:111879413420:android:a5f8c3132b91b37d178909",
+                    "fileOutput": "android/app/google-services.json"
+                }
+            },
+            "dart": {
+                "lib/firebase_options.dart": {
+                    "projectId": "tiendabolsillo-be5ed",
+                    "configurations": {
+                        "android": "1:111879413420:android:a5f8c3132b91b37d178909",
+                        "ios": "1:111879413420:ios:199a7dec32efe3bd178909",
+                        "macos": "1:111879413420:ios:199a7dec32efe3bd178909",
+                        "web": "1:111879413420:web:39086e84f0b72246178909",
+                        "windows": "1:111879413420:web:5a3cc3f7535b2a40178909"
+                    }
+                }
+            }
+        }
+    }
+}

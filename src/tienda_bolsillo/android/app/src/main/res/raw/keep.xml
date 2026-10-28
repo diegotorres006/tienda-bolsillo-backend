@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  El shrinker de recursos de R2/Gradle (isShrinkResources = true en el
+  build de release, nunca activo en debug: por eso "flutter run" siempre
+  funciona) solo rastrea referencias estáticas en código Java/Kotlin/XML.
+  timbre_tienda.wav se referencia únicamente como string desde Dart
+  (RawResourceAndroidNotificationSound('timbre_tienda') en
+  inicializar_app_notificaciones.dart), cruzando el platform channel hacia
+  una búsqueda por nombre (Resources.getIdentifier) en tiempo de
+  ejecución: el shrinker no puede ver esa referencia y lo eliminaba del
+  APK de release, dejando sin sonido (o directamente sin mostrarse) los
+  banners de notificación en cualquier build que no sea debug.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/timbre_tienda" />

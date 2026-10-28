@@ -1,0 +1,131 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tdservice"
+version = "1.0.0"
+description = "FastAPI Business tier"
+authors = [
+  { name = "Leonardo Sarmiento", email = "leonardoandres1690@gmail.com" },
+]
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.121.3",
+  "uvicorn[standard]==0.38.0",
+  "SQLAlchemy==2.0.44",
+  "psycopg[binary]==3.3.1",
+  "pydantic==2.12.4",
+  "email-validator==2.3.0",
+  "pwdlib[argon2]==0.3.0",
+  "python-multipart==0.0.20",
+  "passlib[bcrypt]==1.7.4",
+  "python-jose[cryptography]==3.5.0",
+  "cryptography==50.0.1", # Cifrado AES-GCM de datos bancarios (Cuenta.numero_cuenta) -- ya venía como dependencia transitiva de python-jose, se declara directo para no depender de que ese extra la siga arrastrando
+  "requests==2.32.5",
+  "agora-token-builder==1.0.0", # For streaming token server
+  "firebase_admin==7.1.0" # For push notifications
+]
+
+[project.urls]
+Homepage = "https://gitlab.com/Leo1690/tiendabolsillo"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdservice"]
+only-include = ["src/tdservice"]
+include = ["src/tdservice/config.json", "src/tdservice/firebase.json"]
+platforms = ["manylinux_x86_64"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.basedpyright]
+include = ["src/tdservice"]
+typeCheckingMode = "standard"
+# Depends()/File()/Form()/Query() como default de parámetro es el único
+# mecanismo de inyección de dependencias de FastAPI (662 ocurrencias en
+# este proyecto) -- no es el antipatrón de "mutable default argument" que
+# esta regla detecta en código genérico, así que dispara en falso en cada
+# endpoint. Ver docs de FastAPI: https://fastapi.tiangolo.com/tutorial/dependencies/
+reportCallInDefaultInitializer = false
+# Los tipos que atraviesan Depends()/relaciones de SQLAlchemy no siempre se
+# infieren completos sin anotar manualmente cientos de firmas -- son ruido
+# en un proyecto que no se escribió con tipado estricto de punta a punta,
+# no señal de bugs reales.
+reportUnknownParameterType = false
+reportUnknownMemberType = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
+reportMissingTypeArgument = false
+# json.loads()/similares devuelven Any por diseño; el chequeo real pasa
+# después, al validar contra un schema de Pydantic.
+reportAny = false
+# Un parámetro Depends(...) puede no leerse por nombre y aun así ser
+# necesario: la dependencia misma valida acceso/pertenencia como efecto
+# secundario (ej. _get_cliente_for_user).
+reportUnusedParameter = false
+
+[tool.ruff.lint.flake8-bugbear]
+# Mismo caso que reportCallInDefaultInitialize de basedpyright, para Ruff:
+# B008 asume que una llamada en un valor por defecto es el antipatrón de
+# "mutable default argument", pero Depends()/Query()/File()/Form()/Body()/
+# Path() son justamente cómo FastAPI hace inyección de dependencias (605
+# ocurrencias en este proyecto). Es la solución que el propio Ruff
+# documenta para proyectos FastAPI.
+extend-immutable-calls = [
+  "fastapi.Depends",
+  "fastapi.Query",
+  "fastapi.File",
+  "fastapi.Form",
+  "fastapi.Body",
+  "fastapi.Path",
+  "fastapi.Header",
+  "fastapi.Cookie",
+  "fastapi.Security",
+  # Dependency factory propia (matriz de permisos CLAD): Depends(require_permission(...))
+  # es el mismo patrón de "dependencias parametrizadas" que documenta FastAPI.
+  "tdservice.app.core.security.require_permission",
+]
+
+[tool.ruff.lint]
+extend-ignore = [
+  # N999: los modelos de SQLAlchemy se nombran como su clase (Proveedor.py,
+  # Cliente.py, Banco.py...) -- convención deliberada y 100% consistente
+  # en este proyecto, no un error de nombre de archivo.
+  "N999",
+  # F821: referencias adelantadas entre comillas (Mapped[list["Cuenta"]],
+  # solicitud: "Solicitud") -- se resuelven en el registro de mapeo de
+  # SQLAlchemy en tiempo de ejecución, no son nombres de Python sin
+  # definir. Importarlas para "arreglar" esto crearía imports circulares,
+  # que es justo lo que este patrón evita.
+  # BLE001: se revisaron las 110 ocurrencias una por una (no a ciegas).
+  # 69 loguean la excepción antes de continuar, 36 la re-lanzan como error
+  # de dominio propio (mismo patrón que exception_handlers.py), y 5 son
+  # "except Exception: pass" al cerrar/enviar por un WebSocket que puede
+  # ya estar desconectado -- un fallo esperado ahí, no un bug a loguear.
+  # Es un patrón deliberado de resiliencia en límites de API/servicio, no
+  # descuido.
+  "F821",
+  "BLE001",
+  # B018: las 20 ocurrencias son `objeto.relacion` sin asignar justo después
+  # de db.refresh()/en un loop de listado -- fuerza la carga perezosa (lazy
+  # load) de una relación de SQLAlchemy dentro de la sesión actual, antes de
+  # serializar la respuesta fuera de ella. Es el patrón estándar para evitar
+  # DetachedInstanceError, no una expresión sin efecto real.
+  "B018",
+  # S110: se revisaron las 7 ocurrencias. 5 son "except Exception: pass" al
+  # cerrar/enviar por un WebSocket que puede ya estar desconectado (mismo
+  # caso que las 5 de BLE001 arriba), y 2 son el bloqueo best-effort de una
+  # conversación de chat al aceptar/cerrar una solicitud -- un efecto
+  # secundario que explícitamente no debe interrumpir el flujo principal si
+  # falla. Mismo patrón deliberado de resiliencia, no descuido.
+  "S110",
+  # DTZ005/DTZ011: datetime.now()/date.today() sin tz es la convención
+  # deliberada de todo el proyecto (timestamps naive en hora local del
+  # servidor, ver Cuenta.created_at, Oferta.updated_at, etc. -- mismo
+  # criterio ya aplicado a utcnow()). Migrar a datetimes timezone-aware es
+  # un cambio de arquitectura de fondo, no algo que un lint deba forzar
+  # campo por campo sin tocar el resto de la base.
+  "DTZ005",
+  "DTZ011",
+]

@@ -1,0 +1,88 @@
+stages:
+  - docker
+  - deploy
+
+variables:
+  # Staging (servidor personal dockersrv, alcanzable saltando por el host pve)
+  STAGING_JUMP_HOST: 186.4.240.226
+  STAGING_JUMP_PORT: 2222
+  STAGING_JUMP_USER: leonardo
+  STAGING_INTERNAL_HOST: 192.168.1.11
+  STAGING_COMPOSE_DIR: "~"
+
+  # Producción (VPS Hostinger, sin salto intermedio)
+  PROD_HOST: 45.82.73.44
+  PROD_USER: paul-dev01
+  PROD_COMPOSE_DIR: "~/tdservice-stack"
+
+# Docker job -- corre tanto para development (staging) como para main (producción)
+build_and_push:
+  stage: docker
+  image: docker:26-dind
+  services:
+    - docker:dind
+  variables:
+    IMAGE_TAG_VERSIONED: $CI_REGISTRY_IMAGE/tdservice:$CI_COMMIT_SHORT_SHA
+    IMAGE_TAG_LATEST: $CI_REGISTRY_IMAGE/tdservice:latest
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - cd src/backend/tdservice
+    - docker build -t $IMAGE_TAG_VERSIONED -t $IMAGE_TAG_LATEST .
+    - docker push $IMAGE_TAG_VERSIONED
+    - docker push $IMAGE_TAG_LATEST
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+    - if: '$CI_COMMIT_BRANCH == "development"'
+      when: manual
+
+# Deploy a staging -- rama development, servidor de testing (riobamba)
+deploy_staging:
+  stage: deploy
+  image: alpine:3.19
+  environment:
+    name: staging
+  before_script:
+    - apk add --no-cache openssh-client
+    - mkdir -p ~/.ssh
+    - echo "$STAGING_SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -p $STAGING_JUMP_PORT -H "$STAGING_JUMP_HOST" >> ~/.ssh/known_hosts
+  script:
+    - TAG=$CI_COMMIT_SHORT_SHA
+    - echo "Desplegando backend (staging) con imagen tdservice:$TAG..."
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && sed -i -E \"s|tdservice:[^[:space:]]+|tdservice:$TAG|g\" compose.yaml"
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && cat compose.yaml"
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && docker compose pull"
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && docker compose down"
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && docker compose up -d"
+    - ssh -o StrictHostKeyChecking=no -J ${STAGING_JUMP_USER}@${STAGING_JUMP_HOST}:${STAGING_JUMP_PORT} ${STAGING_JUMP_USER}@${STAGING_INTERNAL_HOST} "cd ${STAGING_COMPOSE_DIR} && docker compose ps"
+    - echo "Deploy a staging completado con imagen tdservice:$TAG"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "development"'
+      when: manual
+
+# Deploy a producción -- rama main, VPS Hostinger
+deploy_production:
+  stage: deploy
+  image: alpine:3.19
+  environment:
+    name: production
+  before_script:
+    - apk add --no-cache openssh-client
+    - mkdir -p ~/.ssh
+    - echo "$PROD_SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -H "$PROD_HOST" >> ~/.ssh/known_hosts
+  script:
+    - TAG=$CI_COMMIT_SHORT_SHA
+    - echo "Desplegando backend (producción) con imagen tdservice:$TAG..."
+    - ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_HOST} "cd ${PROD_COMPOSE_DIR} && sed -i -E \"s|tdservice:[^[:space:]]+|tdservice:$TAG|g\" compose.yaml"
+    - ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_HOST} "cd ${PROD_COMPOSE_DIR} && cat compose.yaml"
+    - ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_HOST} "cd ${PROD_COMPOSE_DIR} && docker compose pull"
+    - ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_HOST} "cd ${PROD_COMPOSE_DIR} && docker compose up -d"
+    - ssh -o StrictHostKeyChecking=no ${PROD_USER}@${PROD_HOST} "cd ${PROD_COMPOSE_DIR} && docker compose ps"
+    - echo "Deploy a producción completado con imagen tdservice:$TAG"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual

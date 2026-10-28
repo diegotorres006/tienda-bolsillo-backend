@@ -1,0 +1,11 @@
+{
+  "gitlab_url": "https://gitlab.com",
+  "project_id": "Leo1690/tiendabolsillo",
+  "ref": "main",
+  "remote_path": "src/backend/tdservice",
+  "local_path": "tdservice/",
+  "install_file": "install.sh",
+  "start_file": "start.sh",
+  "service_url": "http://localhost:8082",
+  "timeout": 30.0
+}

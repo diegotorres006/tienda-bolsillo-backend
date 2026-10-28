@@ -1,0 +1,103 @@
+name: tienda_bolsillo
+description: "Tienda Bolsillo: marketplace inverso que conecta clientes con negocios locales para pedir productos y servicios, con chat, pagos y videollamada integrados."
+publish_to: "none"
+version: 1.0.0+7
+
+environment:
+  sdk: ">=3.11.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  image_picker: 1.0.4
+
+
+  flutter_image_compress: ^2.5.1
+
+  geolocator: 10.0.0
+  http: 1.6.0
+  file_picker: 8.3.7
+  shared_preferences: 2.3.2
+  provider: 6.1.2
+  intl: ^0.20.2
+  firebase_core: 4.3.0
+  firebase_messaging: 16.1.0
+  flutter_local_notifications: 19.5.0
+
+  # Llamadas 1 a 1
+  agora_rtc_engine: 6.5.3
+  permission_handler: 11.4.0
+  wakelock_plus: 1.4.0
+  flutter_ringtone_player: 4.0.0+4
+
+  # Chat WebSocket
+  web_socket_channel: 3.0.1
+
+  # Caché local
+  hive: 2.2.3
+  hive_flutter: 1.1.0
+  url_launcher: 6.3.2
+  google_fonts: 6.3.3
+
+  # Mapas sin API key (OpenStreetMap)
+  flutter_map: 7.0.2
+  latlong2: 0.9.1
+
+  # Geocodificador nativo del dispositivo (fallback cuando Nominatim falla)
+  geocoding: 3.0.0
+
+
+  http_parser: any
+
+  # Almacenamiento cifrado (cuentas guardadas del selector de cuentas)
+  flutter_secure_storage: 10.3.1
+  lucide_icons_flutter: ^3.1.15
+
+  # Deep link (verificación de email por link, esquema custom tiendabolsillo://)
+  app_links: ^6.4.1
+
+
+  flutter_pdfview: ^1.4.1+1
+  flutter_svg: ^2.3.0
+  fl_chart: ^1.2.0
+  app_badge_plus: ^1.3.4
+  uuid: ^4.5.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_launcher_icons: 0.13.1
+  flutter_lints: 6.0.0
+  flutter_native_splash: ^2.4.8
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/app_icon.png"
+  # Ícono adaptativo (Android 8+): sin estas dos claves, el ícono legacy
+  # queda a merced del launcher, que en Pixel Launcher y similares lo
+  # re-recorta con SU propio padding (por eso se veía chico y redondeado
+  # sobre el padding que ya traía la imagen).
+  adaptive_icon_background: "#ffffff"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+
+flutter_native_splash:
+  color: "#ffffff"
+  # La pantalla de arranque de Android 12+ dibuja el ícono dentro de un
+  # círculo de tamaño fijo (misma lógica que el ícono adaptativo), pero
+  # recorta bastante más agresivo que la zona segura normal de un ícono
+  # adaptativo -- ni siquiera app_icon_foreground.png (66% del lienzo)
+  # alcanzaba. app_icon_splash.png usa mucho más margen (42%) solo para
+  # esto, sin tocar el ícono adaptativo real del launcher.
+  image: "assets/icon/app_icon_splash.png"
+  android_12:
+    color: "#ffffff"
+    image: "assets/icon/app_icon_splash.png"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - lib/assets/logo.png
+    - lib/assets/icons/id_card_upload.png
+    - assets/sonidos_notificaciones/
