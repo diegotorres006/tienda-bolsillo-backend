@@ -14,6 +14,7 @@ Regla de unicidad (multi-perfil):
 """
 import logging
 from datetime import date, datetime
+from tdservice.app.utils.activity_date import validate_activity_date
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -631,6 +632,12 @@ class IdentityUpdateService(IIdentityUpdateService):
         # Ya se validó arriba que al menos uno de los dos no es None.
         assert tipo_persona_efectivo is not None
         es_juridica = tipo_persona_efectivo == TipoPersonaEnum.J
+        try:
+            validate_activity_date(pre_fecha_inicio_actividad_comercial,
+                                   fecha_nacimiento_representante or proveedor.fecha_nacimiento_representante,
+                                   not es_juridica)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         # RECHAZADA no cuenta como "ya tiene cuenta": esa cuenta nunca podrá
         # usarse, así que una nueva solicitud de identidad debe poder traer

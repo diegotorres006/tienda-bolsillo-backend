@@ -464,6 +464,17 @@ def admin_list_all(
     )
 
 
+@router.get("/admin/account-counts")
+def admin_account_counts(
+    db: Session = Depends(get_db),
+    admin: Usuario = Depends(require_permission("mesa_ayuda", AccionCLAD.LISTAR)),
+):
+    return {
+        "clientes": db.query(Cliente).filter(Cliente.estado == "ACTIVO").count(),
+        "negocios": db.query(Proveedor).filter(Proveedor.estado == "ACTIVO").count(),
+    }
+
+
 @router.get(
     "/admin/{solicitud_id}",
     response_model=SolicitudActualizacionDetailSchema,

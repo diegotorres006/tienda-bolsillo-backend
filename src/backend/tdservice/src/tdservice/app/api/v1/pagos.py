@@ -25,6 +25,7 @@ from tdservice.app.schemas.pagos import (
     VerifyPaymentResponse,
 )
 from tdservice.app.services.deuna_service import DeunaService
+from tdservice.app.utils.subscription_billing import subscription_total
 
 router = APIRouter(prefix="/pagos", tags=["Pagos (Deuna)"])
 
@@ -50,6 +51,8 @@ async def checkout(
         )
 
 
+    total = subscription_total(plan.precio)
+
     # 3. Preparar la llamada a Deuna
     deuna_service = DeunaService()
     internal_ref = f"SUB-{proveedor.id}-{uuid.uuid4().hex[:8].upper()}"
@@ -57,7 +60,7 @@ async def checkout(
     try:
         # Llamamos al API de Deuna para generar el link de pago
         payment_response = await deuna_service.request_payment(
-            amount=float(plan.precio),
+            amount=float(total),
             detail=f"Suscripcion a Plan {plan.nombre}",
             transaction_ref=internal_ref
         )
@@ -85,7 +88,7 @@ async def checkout(
     historial = HistorialPago(
         suscripcion_id=suscripcion.id,
         transaccion_id_deuna=internal_ref,
-        monto=plan.precio,
+        monto=total,
         deeplink=payment_response.get("deeplink")
     )
     db.add(historial)

@@ -1,4 +1,5 @@
 from datetime import date
+from tdservice.app.utils.activity_date import validate_activity_date
 from decimal import Decimal
 
 from pydantic import (
@@ -125,6 +126,13 @@ class ProveedorSignupRequest(BaseModel):
     locales: list[LocalProveedorCreateSchema] = Field(default_factory=list)
 
     cuentas: list[CuentaCreateRequest] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_activity_date(self) -> "ProveedorSignupRequest":
+        validate_activity_date(self.fecha_inicio_actividad_comercial,
+                               self.fecha_nacimiento_representante,
+                               self.tipo_persona == TipoPersonaEnum.N)
+        return self
 
     @field_validator("fecha_nacimiento_representante")
     @classmethod

@@ -92,7 +92,7 @@ class LoginService(ILoginService):
         token_data = {
             "sub": str(user.id),
             "email": user.email,
-            "roles": [role.rol for role in user.roles],
+            "roles": [role.rol for role in user.roles if role.activo],
         }
         access_token = create_access_token(token_data)
         refresh_token = create_refresh_token(user.id)
