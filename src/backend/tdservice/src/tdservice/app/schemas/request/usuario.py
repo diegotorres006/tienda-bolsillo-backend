@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class UsuarioCreateRequest(BaseModel):
@@ -8,3 +8,10 @@ class UsuarioCreateRequest(BaseModel):
     cuenta_concurrente: bool = False
     acepta_terminos: bool = Field(..., description="Debe aceptar los términos")
     acepta_uso_datos: bool = Field(..., description="Debe aceptar el uso de datos")
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("La contraseña no puede contener únicamente espacios.")
+        return value
