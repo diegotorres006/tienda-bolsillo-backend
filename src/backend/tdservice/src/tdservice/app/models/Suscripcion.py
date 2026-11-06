@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from math import ceil
 
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -37,6 +38,7 @@ class SuscripcionNegocio(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     proveedor_id: Mapped[int] = mapped_column(ForeignKey("proveedores.id"), nullable=False)
+    local_id: Mapped[int] = mapped_column(ForeignKey("locales_proveedor.id"), unique=True, nullable=False)
     plan_id: Mapped[int] = mapped_column(ForeignKey("planes.id"), nullable=False)
 
     estado: Mapped[EstadoSuscripcionEnum] = mapped_column(
@@ -53,7 +55,8 @@ class SuscripcionNegocio(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
     plan: Mapped["Plan"] = relationship(back_populates="suscripciones")
-    proveedor: Mapped["Proveedor"] = relationship(back_populates="suscripcion")
+    proveedor: Mapped["Proveedor"] = relationship(back_populates="suscripciones")
+    local: Mapped["LocalProveedor"] = relationship(back_populates="suscripcion")
     pagos: Mapped[list["HistorialPago"]] = relationship(back_populates="suscripcion")
 
     @property
@@ -65,11 +68,11 @@ class SuscripcionNegocio(Base):
         pasada se reinterpretan como VENCIDA en el momento de la consulta,
         en vez de depender de un job para mantener la columna al día.
         """
-        vencible = (EstadoSuscripcionEnum.ACTIVA, EstadoSuscripcionEnum.PERIODO_GRACIA)
+        vencible = (EstadoSuscripcionEnum.ACTIVA, EstadoSuscripcionEnum.PERIODO_GRACIA, EstadoSuscripcionEnum.PENDIENTE_PAGO)
         if (
             self.estado in vencible
             and self.fecha_vencimiento is not None
-            and self.fecha_vencimiento < datetime.now()
+            and self.fecha_vencimiento <= datetime.now()
         ):
             return EstadoSuscripcionEnum.VENCIDA
         return self.estado
@@ -77,21 +80,24 @@ class SuscripcionNegocio(Base):
     def esta_vencida(self) -> bool:
         return self.estado_efectivo == EstadoSuscripcionEnum.VENCIDA
 
-    # Umbrales del aviso de renovacion (dias antes de fecha_vencimiento).
-    # Se calcula al vuelo cuando el proveedor abre la app -- sin scheduler,
-    # el aviso solo aparece si justo hoy cae en uno de estos 3 dias.
-    _UMBRALES_AVISO = (10, 5, 2)
+    @property
+    def permite_ofertar(self) -> bool:
+        return (
+            self.estado in (EstadoSuscripcionEnum.ACTIVA, EstadoSuscripcionEnum.PERIODO_GRACIA, EstadoSuscripcionEnum.PENDIENTE_PAGO)
+            and self.fecha_vencimiento is not None
+            and self.fecha_vencimiento > datetime.now()
+        )
 
     @property
     def dias_restantes(self) -> int | None:
         if self.fecha_vencimiento is None:
             return None
-        return (self.fecha_vencimiento - datetime.now()).days
+        return max(0, ceil((self.fecha_vencimiento - datetime.now()).total_seconds() / 86400))
 
     @property
     def aviso_umbral(self) -> int | None:
         dias = self.dias_restantes
-        return dias if dias in self._UMBRALES_AVISO else None
+        return dias if dias is not None and 0 <= dias <= 10 else None
 
 
 class HistorialPago(Base):
@@ -99,6 +105,11 @@ class HistorialPago(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     suscripcion_id: Mapped[int] = mapped_column(ForeignKey("suscripciones.id"), nullable=False)
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("planes.id"))
+    duracion_dias: Mapped[int | None] = mapped_column()
+    bono_dias: Mapped[int] = mapped_column(default=0, server_default="0")
+    fecha_inicio_periodo_pagado: Mapped[datetime | None] = mapped_column(DateTime)
+    fecha_fin_cobertura: Mapped[datetime | None] = mapped_column(DateTime)
     
     transaccion_id_deuna: Mapped[str | None] = mapped_column(String(100), unique=True)
     monto: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)

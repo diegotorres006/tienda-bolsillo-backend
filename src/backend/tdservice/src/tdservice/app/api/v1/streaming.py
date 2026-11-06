@@ -42,6 +42,9 @@ from tdservice.app.core.security import (
 )
 from tdservice.app.models import Usuario
 from tdservice.app.models.Cliente import Cliente as ClienteModel
+from tdservice.app.models.Suscripcion import SuscripcionNegocio
+from tdservice.app.models.Chat import Conversacion
+from tdservice.app.utils.launch_bonus import resolve_subscription_local
 from tdservice.app.models.Llamada import EstadoLlamada, Llamada
 from tdservice.app.repository.moderacion_repository import is_blocked
 from tdservice.app.services.call_ws_service import (
@@ -181,8 +184,21 @@ async def accept_call(
     Notifica al cliente por WS (sin esperar FCM).
     """
     proveedor = get_provider(db, current_user)
-    suscripcion = proveedor.suscripcion
-    if not suscripcion or suscripcion.esta_vencida():
+    try:
+        call_uuid = uuid.UUID(call_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Identificador de llamada inválido") from exc
+    llamada = db.query(Llamada).filter(Llamada.call_id == call_uuid, Llamada.proveedor_id == proveedor.id).first()
+    if llamada is None:
+        raise HTTPException(status_code=404, detail="Llamada no encontrada")
+    conversation = db.query(Conversacion).filter(Conversacion.id == llamada.conversacion_id).first() if llamada.conversacion_id else None
+    requested = conversation.oferta.local_id if conversation and conversation.oferta else None
+    try:
+        local_id = resolve_subscription_local(db, proveedor.id, requested, current_user.local_operado_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    suscripcion = db.query(SuscripcionNegocio).filter(SuscripcionNegocio.local_id == local_id).first()
+    if not suscripcion or not suscripcion.permite_ofertar:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tu cuenta de negocio no está activa. No puedes aceptar videollamadas por ahora.",
