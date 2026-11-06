@@ -100,7 +100,7 @@ class Proveedor(Base):
         back_populates="proveedores",
     )
     foto_perfil: Mapped["Imagen | None"] = relationship("Imagen", foreign_keys=[foto_perfil_id])
-    suscripcion: Mapped["SuscripcionNegocio | None"] = relationship(back_populates="proveedor", uselist=False)
+    suscripciones: Mapped[list["SuscripcionNegocio"]] = relationship(back_populates="proveedor")
 
 
 class LocalProveedor(Base):
@@ -128,6 +128,7 @@ class LocalProveedor(Base):
     )
 
     proveedor: Mapped["Proveedor"] = relationship(back_populates="locales")
+    suscripcion: Mapped["SuscripcionNegocio | None"] = relationship(back_populates="local", uselist=False)
     matriz: Mapped["LocalProveedor | None"] = relationship(
         back_populates="sucursales", remote_side=[id]
     )

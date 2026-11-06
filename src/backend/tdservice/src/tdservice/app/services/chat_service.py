@@ -254,8 +254,9 @@ class ChatService(IChatService):
         # renovación: la app de iOS no puede dirigir a pagos externos (App
         # Store 3.1.1).
         if remitente_tipo == "PROVEEDOR":
-            suscripcion = conversacion.proveedor.suscripcion if conversacion.proveedor else None
-            if not suscripcion or suscripcion.esta_vencida():
+            local = conversacion.oferta.local if conversacion.oferta else None
+            suscripcion = local.suscripcion if local else None
+            if not suscripcion or not suscripcion.permite_ofertar:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Tu cuenta de negocio no está activa. No puedes enviar mensajes por ahora.",

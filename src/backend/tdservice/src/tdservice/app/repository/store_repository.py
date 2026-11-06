@@ -4,6 +4,7 @@ from tdservice.app.models.enums import EstadoLocalEnum, EstadoUsuarioEnum, TipoL
 from tdservice.app.models.Proveedor import LocalProveedor, Proveedor
 from tdservice.app.models.Usuario import Usuario
 from tdservice.app.utils.pagination import paginate
+from tdservice.app.utils.launch_bonus import record_local_activation
 
 
 def create_store(
@@ -21,6 +22,8 @@ def create_store(
         LocalProveedor: Instancia del store creado
     """
     db.add(store)
+    db.flush()
+    record_local_activation(db, store.id, store.proveedor_id)
     if commit:
         db.commit()
         db.refresh(store)
@@ -76,7 +79,8 @@ def delete_store(db: Session, store_id: int, commit: bool = True) -> bool:
     """
     store = db.query(LocalProveedor).filter(LocalProveedor.id == store_id).first()
     if store:
-        db.delete(store)
+        store.estado = EstadoLocalEnum.INACTIVO
+        store.activo_recibir_solicitudes = False
         if commit:
             db.commit()
         return True

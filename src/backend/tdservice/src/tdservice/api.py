@@ -44,6 +44,8 @@ from tdservice.app.jobs import (
     orphaned_calls_sweep_worker,
 )
 
+from tdservice.app.jobs.subscription_reminders_job import subscription_reminders_worker
+
 _tdservice_logger = logging.getLogger("tdservice")
 if not _tdservice_logger.handlers:
     _h = logging.StreamHandler()
@@ -95,6 +97,7 @@ async def lifespan(app: FastAPI):
     task_expired_requests = asyncio.create_task(expired_requests_worker())
     task_expired_reservations = asyncio.create_task(expired_reservations_worker())
     task_delivery_reminders = asyncio.create_task(delivery_reminders_worker())
+    task_subscription_reminders = asyncio.create_task(subscription_reminders_worker())
     task_expired_chats = asyncio.create_task(expired_accepted_chats_worker())
     task_cleanup_notifications = asyncio.create_task(cleanup_notifications_worker())
     task_cleanup_images = asyncio.create_task(cleanup_request_images_worker())
@@ -105,6 +108,7 @@ async def lifespan(app: FastAPI):
         task_expired_requests,
         task_expired_reservations,
         task_delivery_reminders,
+        task_subscription_reminders,
         task_expired_chats,
         task_cleanup_notifications,
         task_cleanup_images,
