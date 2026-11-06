@@ -1,8 +1,7 @@
 import uuid
-from datetime import datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -13,7 +12,7 @@ from tdservice.app.core.security import (
     require_permission,
 )
 from tdservice.app.models import Usuario
-from tdservice.app.models.enums import EstadoSuscripcionEnum
+from tdservice.app.models.Proveedor import LocalProveedor
 from tdservice.app.models.Suscripcion import HistorialPago, Plan, SuscripcionNegocio
 from tdservice.app.schemas.pagos import (
     AdminHistorialItem,
@@ -26,78 +25,41 @@ from tdservice.app.schemas.pagos import (
 )
 from tdservice.app.services.deuna_service import DeunaService
 from tdservice.app.utils.subscription_billing import subscription_total
+from tdservice.app.utils.subscription_alerts import subscription_warning
+from tdservice.app.utils.launch_bonus import resolve_subscription_local, record_local_activation, confirm_local_payment
 
 router = APIRouter(prefix="/pagos", tags=["Pagos (Deuna)"])
 
-@router.post("/checkout", response_model=CheckoutResponse)
-async def checkout(
-    request: CheckoutRequest,
-    current_user: Usuario = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> Any:
-    # 1. El proveedor se deriva del JWT, nunca del body -- evita que un
-    # proveedor inicie/pise el pago de otro pasando un proveedor_id ajeno.
-    proveedor = get_provider(db, current_user)
-
-    # 2. Validar que el plan existe y es comprable (FREEMIUM no tiene
-    # duracion_dias -- no se compra, se asigna automaticamente en el signup).
-    plan = db.query(Plan).filter(Plan.id == request.plan_id).first()
-    if not plan:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan no encontrado")
-    if plan.duracion_dias is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"El plan '{plan.nombre}' no está disponible para compra",
-        )
-
-
-    total = subscription_total(plan.precio)
-
-    # 3. Preparar la llamada a Deuna
-    deuna_service = DeunaService()
-    internal_ref = f"SUB-{proveedor.id}-{uuid.uuid4().hex[:8].upper()}"
-    
+def _local_for_user(db, current_user, proveedor, local_id=None):
     try:
-        # Llamamos al API de Deuna para generar el link de pago
-        payment_response = await deuna_service.request_payment(
-            amount=float(total),
-            detail=f"Suscripcion a Plan {plan.nombre}",
-            transaction_ref=internal_ref
-        )
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error de comunicación con pasarela de pagos")
-        
-    # 4. Guardar un registro pendiente en la base de datos (Suscripcion temporal y Pago pendiente)
-    # Todo proveedor ya tiene una suscripcion freemium desde el signup, asi
-    # que este flujo casi siempre actualiza una existente en vez de crear
-    # una nueva -- por eso plan_id y estado se reasignan siempre, no solo
-    # cuando `suscripcion` es None (si no, comprar/actualizar de plan no
-    # tendria ningun efecto).
-    suscripcion = db.query(SuscripcionNegocio).filter(SuscripcionNegocio.proveedor_id == proveedor.id).first()
+        return resolve_subscription_local(db, proveedor.id, local_id, current_user.local_operado_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
-    if not suscripcion:
-        suscripcion = SuscripcionNegocio(proveedor_id=proveedor.id, plan_id=plan.id)
-        db.add(suscripcion)
-    else:
-        suscripcion.plan_id = plan.id
 
-    suscripcion.estado = EstadoSuscripcionEnum.PENDIENTE_PAGO
+@router.post("/checkout", response_model=CheckoutResponse)
+async def checkout(request: CheckoutRequest, current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    proveedor = get_provider(db, current_user)
+    local_id = _local_for_user(db, current_user, proveedor, request.local_id)
+    plan = db.query(Plan).filter(Plan.id == request.plan_id).first()
+    if not plan or not plan.is_active or not plan.duracion_dias or plan.duracion_dias<=0:
+        raise HTTPException(status_code=400, detail="Plan no disponible para compra")
+    record_local_activation(db, local_id, proveedor.id)
+    suscripcion = db.query(SuscripcionNegocio).filter(SuscripcionNegocio.local_id == local_id).first()
+    if suscripcion is None:
+        raise HTTPException(status_code=409, detail="El local no tiene suscripción; revisar catálogo y migraciones")
+    total = subscription_total(plan.precio)
+    internal_ref = f"SUB-{local_id}-{uuid.uuid4().hex[:8].upper()}"
+    try:
+        payment_response = await DeunaService().request_payment(amount=float(total), detail=f"Suscripción local {local_id}: {plan.nombre}", transaction_ref=internal_ref)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail="Error de comunicación con pasarela de pagos") from exc
+    db.add(HistorialPago(suscripcion_id=suscripcion.id, plan_id=plan.id,
+        duracion_dias=plan.duracion_dias, transaccion_id_deuna=internal_ref,
+        monto=total, deeplink=payment_response.get("deeplink")))
     db.commit()
-    db.refresh(suscripcion)
-
-    historial = HistorialPago(
-        suscripcion_id=suscripcion.id,
-        transaccion_id_deuna=internal_ref,
-        monto=total,
-        deeplink=payment_response.get("deeplink")
-    )
-    db.add(historial)
-    db.commit()
-    
-    return CheckoutResponse(
-        transaction_id=internal_ref, # Devolvemos nuestra referencia interna para que el frontend pueda hacer el verify
-        deeplink=payment_response.get("deeplink", "")
-    )
+    return CheckoutResponse(local_id=local_id, transaction_id=internal_ref, deeplink=payment_response.get("deeplink", ""))
 
 
 @router.post("/verify", response_model=VerifyPaymentResponse)
@@ -124,7 +86,7 @@ async def verify_payment(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transacción no encontrada en el sistema")
 
     # No dejar que un proveedor consulte/dispare la verificacion del pago de otro.
-    if historial.suscripcion.proveedor_id != proveedor.id:
+    if historial.suscripcion.local.proveedor_id != proveedor.id or (current_user.local_operado_id is not None and historial.suscripcion.local_id != current_user.local_operado_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acceso denegado")
 
     # Idempotencia: sin este corte, cada llamada a /verify sobre un pago que
@@ -136,7 +98,11 @@ async def verify_payment(
     if historial.estado_pago == "APPROVED":
         return VerifyPaymentResponse(
             status="APPROVED",
-            mensaje="Pago ya verificado. Plan activo.",
+            mensaje="Pago ya verificado. Consulta el estado actual del local.",
+            local_id=historial.suscripcion.local_id,
+            bono_dias=historial.bono_dias,
+            fecha_inicio_periodo_pagado=historial.fecha_inicio_periodo_pagado,
+            fecha_vencimiento=historial.fecha_fin_cobertura,
             suscripcion_activada=True,
         )
 
@@ -150,35 +116,16 @@ async def verify_payment(
     estado_deuna = verification.get("status")
     
     if estado_deuna == "APPROVED":
-        # 3. Actualizar el pago y activar la suscripción
-        historial.estado_pago = "APPROVED"
-        
-        suscripcion = historial.suscripcion
-        if suscripcion.plan is None or suscripcion.plan.duracion_dias is None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="La suscripción no tiene un plan comprable asociado",
-            )
-
-        # Si aun no vencia, se extiende desde fecha_vencimiento (no se
-        # pierden dias ya pagados al renovar antes de que expire); si ya
-        # vencio o es la primera activacion, se cuenta desde ahora. La
-        # duracion depende del plan comprado (30/180/365 dias).
-        ahora = datetime.now()
-        base = (
-            suscripcion.fecha_vencimiento
-            if suscripcion.fecha_vencimiento and suscripcion.fecha_vencimiento > ahora
-            else ahora
-        )
-        suscripcion.fecha_vencimiento = base + timedelta(days=suscripcion.plan.duracion_dias)
-        suscripcion.estado = EstadoSuscripcionEnum.ACTIVA
-
+        try:
+            result = confirm_local_payment(db, historial.id, proveedor.id)
+        except PermissionError as exc:
+            db.rollback()
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         db.commit()
-        return VerifyPaymentResponse(
-            status="APPROVED",
-            mensaje="Pago exitoso, plan activado.",
-            suscripcion_activada=True
-        )
+        return VerifyPaymentResponse(status="APPROVED", mensaje="Pago exitoso, suscripción del local activada.", suscripcion_activada=True, **result)
     else:
         historial.estado_pago = estado_deuna or "REJECTED"
         db.commit()
@@ -191,31 +138,51 @@ async def verify_payment(
 
 @router.get("/mi-suscripcion", response_model=MiSuscripcionResponse)
 async def mi_suscripcion(
+    local_id: int | None = Query(default=None, gt=0),
     current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
-    """
-    Estado de suscripcion del proveedor autenticado, para que la app decida
-    si muestra el banner de renovacion (a 10/5/2 dias de vencer) o el aviso
-    de bloqueo. Se calcula al vuelo en cada llamada -- no hay scheduler que
-    empuje esto de forma proactiva, asi que la app debe consultarlo al abrir
-    la pantalla principal del proveedor.
-    """
+    """Estado de la matriz/sucursal seleccionada y aviso de vencimiento."""
     proveedor = get_provider(db, current_user)
-    suscripcion = proveedor.suscripcion
+    local_id = _local_for_user(db, current_user, proveedor, local_id)
+    suscripcion = db.query(SuscripcionNegocio).filter(SuscripcionNegocio.local_id == local_id).first()
     if not suscripcion:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="El proveedor no tiene suscripcion registrada",
+            detail="El local no tiene suscripción registrada",
         )
 
+    return _subscription_response(suscripcion)
+
+
+def _subscription_response(suscripcion):
+    _, _, warning = subscription_warning(
+        suscripcion.fecha_vencimiento,
+        bool(suscripcion.plan and suscripcion.plan.tipo.value == "FREEMIUM"),
+    )
     return MiSuscripcionResponse(
+        local_id=suscripcion.local_id,
+        local_nombre=suscripcion.local.nombre_local,
         plan_nombre=suscripcion.plan.nombre if suscripcion.plan else f"Plan {suscripcion.plan_id}",
         estado=suscripcion.estado_efectivo,
         fecha_vencimiento=suscripcion.fecha_vencimiento,
         dias_restantes=suscripcion.dias_restantes,
         aviso_umbral=suscripcion.aviso_umbral,
+        mensaje_renovacion=warning,
+        requiere_suscripcion=not suscripcion.permite_ofertar,
     )
+
+
+@router.get("/mis-suscripciones", response_model=list[MiSuscripcionResponse])
+async def mis_suscripciones(current_user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    proveedor = get_provider(db, current_user)
+    query = db.query(SuscripcionNegocio).join(LocalProveedor).filter(
+        LocalProveedor.proveedor_id == proveedor.id, LocalProveedor.estado == "ACTIVO"
+    )
+    if current_user.local_operado_id is not None:
+        query = query.filter(LocalProveedor.id == current_user.local_operado_id)
+    return [_subscription_response(subscription) for subscription in query.order_by(SuscripcionNegocio.local_id).all()]
+
 
 
 @router.get("/admin/suscripciones", response_model=list[AdminSuscripcionItem])
@@ -228,6 +195,8 @@ async def admin_get_suscripciones(
     resultado = []
     for s in suscripciones:
         resultado.append(AdminSuscripcionItem(
+            local_id=s.local_id,
+            local_nombre=s.local.nombre_local,
             proveedor_id=s.proveedor_id,
             proveedor_nombre=s.proveedor.nombre_comercial if s.proveedor and s.proveedor.nombre_comercial else f"Proveedor {s.proveedor_id}",
             plan_nombre=s.plan.nombre if s.plan else f"Plan {s.plan_id}",

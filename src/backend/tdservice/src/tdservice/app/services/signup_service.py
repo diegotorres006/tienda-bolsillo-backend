@@ -1,7 +1,7 @@
 import logging
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import HTTPException
@@ -53,17 +53,14 @@ from tdservice.app.models.enums import (
     EstadoDocumentoEnum,
     EstadoLocalEnum,
     EstadoProveedorEnum,
-    EstadoSuscripcionEnum,
     EstadoTelefonoEnum,
     EstadoUsuarioEnum,
     NivelRegistroClienteEnum,
     TipoDireccionEnum,
     TipoLocalEnum,
-    TipoPlanEnum,
     TipoTelefonoEnum,
 )
 from tdservice.app.models.SolicitudActualizacion import SolicitudActualizacionIdentidad
-from tdservice.app.models.Suscripcion import Plan, SuscripcionNegocio
 from tdservice.app.repository import cuenta_repository
 from tdservice.app.schemas.request.cliente import ClienteSignupRequest
 from tdservice.app.schemas.request.proveedor import ProveedorSignupRequest
@@ -83,6 +80,7 @@ from tdservice.app.utils.files import (
 from tdservice.app.utils.identification import get_natural_person_ruc_variant, validate
 from tdservice.app.utils.imagen_policy import campos_imagen
 from tdservice.app.utils.location_validation import validate_cuenca_coverage
+from tdservice.app.utils.launch_bonus import record_local_activation
 from tdservice.app.utils.password import hash_password
 from tdservice.app.utils.proveedor_documents import required_documents_for_provider
 
@@ -841,19 +839,6 @@ class SignupService(ISignupService):
             db.add(proveedor)
             db.flush()  # Obtener el id del proveedor sin commitear
 
-            # Todo proveedor nuevo arranca con suscripcion freemium activa
-            # (90 dias de prueba) -- sin esto, el gate de POST /offers/
-            # bloquearia a cualquier proveedor que nunca paso por /pagos/checkout.
-            plan_freemium = db.query(Plan).filter(Plan.tipo == TipoPlanEnum.FREEMIUM).first()
-            suscripcion = SuscripcionNegocio(
-                proveedor_id=proveedor.id,
-                plan_id=plan_freemium.id,
-                estado=EstadoSuscripcionEnum.ACTIVA,
-                fecha_inicio=datetime.now(),
-                fecha_vencimiento=datetime.now() + timedelta(days=plan_freemium.dias_prueba_gratis),
-            )
-            db.add(suscripcion)
-
             # Solo se crea la solicitud de identidad cuando llega cedula --
             # sin identificación no hay nada que un admin pueda revisar
             # todavía (mismo criterio que register_customer, línea ~448).
@@ -1000,6 +985,10 @@ class SignupService(ISignupService):
                     estado=EstadoDireccionEnum.ACTIVO,
                 )
                 db.add(direccion)
+
+            db.flush()
+            for local in db.query(LocalProveedor).filter(LocalProveedor.proveedor_id == proveedor.id):
+                record_local_activation(db, local.id, proveedor.id)
 
             # Asociar categorias del proveedor dentro de la misma transaccion
             ProveedorCategoriaService().add_categories_without_commit(

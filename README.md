@@ -18,7 +18,7 @@ En lugar de navegar por catálogos fijos, el usuario publica qué necesita (text
 - **Cotizaciones en "tiempo real":** los proveedores responden con propuestas personalizadas.
 - **Comunicación directa:** chat integrado y soporte de videollamadas vía Agora.io para revisar productos en vivo.
 - **Geolocalización avanzada:** conectar clientes con comercios relevantes en su zona.
-- **Modelo de suscripción:** período freemium (90 días) para proveedores y gestión de suscripciones para acceso continuo a la plataforma.
+- **Modelo de suscripción:** prueba de 45 días por matriz/sucursal y suscripción independiente por local. Primera compra Premium durante la prueba: bono adicional de 45 días una sola vez (migraciones 114 y 115).
 
 ---
 

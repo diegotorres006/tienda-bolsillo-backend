@@ -19,6 +19,8 @@ from tdservice.app.core.security import (
     require_proveedor_nivel1_aprobado,
 )
 from tdservice.app.models import RolUsuarioEnum, Usuario
+from tdservice.app.models.Suscripcion import SuscripcionNegocio
+from tdservice.app.utils.launch_bonus import resolve_subscription_local
 from tdservice.app.models.Cliente import Cliente
 from tdservice.app.models.enums import EstadoOfertaEnum
 from tdservice.app.repository.offer_image_repository import get_offer_image_by_id
@@ -107,18 +109,15 @@ def create_offer(
             detail="El proveedor no tiene locales configurados",
         )
 
-    # Validacion de Suscripcion al dia. `esta_vencida()` compara contra
-    # fecha_vencimiento en el momento de la consulta (no hay scheduler que
-    # actualice `estado` cuando se agota el tiempo pagado/de gracia).
-    suscripcion = proveedor.suscripcion
-    if not suscripcion or suscripcion.esta_vencida():
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Tu cuenta de negocio no está activa. No puedes crear ofertas por ahora.",
-        )
-
+    try:
+        local_id = resolve_subscription_local(db, proveedor.id, offer_data.local_id, current_user.local_operado_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    suscripcion = db.query(SuscripcionNegocio).filter(SuscripcionNegocio.local_id == local_id).first()
+    if not suscripcion or not suscripcion.permite_ofertar:
+        raise HTTPException(status_code=403, detail="La suscripción de este local no está activa.")
     offer_data.proveedor_id = proveedor.id
-    offer_data.local_id = current_user.local_id_operado
+    offer_data.local_id = local_id
 
     return offer_service.create_offer(db, offer_data, background_tasks)
 
