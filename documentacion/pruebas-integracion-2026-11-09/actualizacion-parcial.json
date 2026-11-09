@@ -1,0 +1,7 @@
+{
+  "caso": "Fallo del envio final tras PUT previo",
+  "put_http": 200,
+  "post_http": 400,
+  "cambio_previo_permanece": true,
+  "conclusion": "No existe rollback global entre endpoints; solo transacciones por peticion"
+}

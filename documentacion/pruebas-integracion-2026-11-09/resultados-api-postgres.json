@@ -1,0 +1,297 @@
+[
+  {
+    "caso": "Login proveedor@example.com",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Login cliente@example.com",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo /api/bancos/",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo no vacio /api/bancos/",
+    "resultado": "APROBADO",
+    "detalle": "Elementos=401"
+  },
+  {
+    "caso": "Catalogo /api/categorias",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo no vacio /api/categorias",
+    "resultado": "APROBADO",
+    "detalle": "Elementos=19"
+  },
+  {
+    "caso": "Catalogo /api/ubicaciones/provincias",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo no vacio /api/ubicaciones/provincias",
+    "resultado": "APROBADO",
+    "detalle": "Elementos=24"
+  },
+  {
+    "caso": "Catalogo /api/ubicaciones/provincias/1/cantones",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo no vacio /api/ubicaciones/provincias/1/cantones",
+    "resultado": "APROBADO",
+    "detalle": "Elementos=15"
+  },
+  {
+    "caso": "Catalogo /api/ubicaciones/cantones/1/parroquias",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Catalogo no vacio /api/ubicaciones/cantones/1/parroquias",
+    "resultado": "APROBADO",
+    "detalle": "Elementos=36"
+  },
+  {
+    "caso": "Login con clave incorrecta",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 401; esperado [401]"
+  },
+  {
+    "caso": "Login sin campos",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [422]"
+  },
+  {
+    "caso": "Login correo invalido",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [422]"
+  },
+  {
+    "caso": "Dominio .local rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [422]"
+  },
+  {
+    "caso": "Sin token no leer proveedor",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [401, 403]"
+  },
+  {
+    "caso": "Token invalido rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 401; esperado [401, 403]"
+  },
+  {
+    "caso": "Consultar perfil propio",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Cliente no modifica proveedor",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Cliente no modifica local",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Cliente no consulta direccion ajena",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Cliente no consulta banca privada ajena",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Proveedor no accede a revisiones admin",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "CORS permite frontend local",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200"
+  },
+  {
+    "caso": "CORS rechaza origen no permitido",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 400"
+  },
+  {
+    "caso": "Actualizar nombre comercial A",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Actualizar nombre comercial B",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Nombre persistido sin duplicar proveedor",
+    "resultado": "APROBADO",
+    "detalle": "Dos PUT, una fila de proveedor"
+  },
+  {
+    "caso": "Actualizar categorias validas",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Categoria inexistente rechazada",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 400; esperado [400, 404, 422]"
+  },
+  {
+    "caso": "Fallo de categorias conserva relaciones",
+    "resultado": "APROBADO",
+    "detalle": "Conteo antes/despues"
+  },
+  {
+    "caso": "Actualizar local existente",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Guardar direccion y horario JSON",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "SQL confirma direccion y horario",
+    "resultado": "APROBADO",
+    "detalle": "Lectura independiente desde PostgreSQL"
+  },
+  {
+    "caso": "GET nuevo recupera horario guardado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200"
+  },
+  {
+    "caso": "Geografia invalida rechazada",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 404; esperado [400, 404, 422]"
+  },
+  {
+    "caso": "Direccion conserva referencia tras error",
+    "resultado": "APROBADO",
+    "detalle": "Sin cambio tras rechazo"
+  },
+  {
+    "caso": "Identidad vacia rechazada",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 400; esperado [400, 422]"
+  },
+  {
+    "caso": "Inicio igual al nacimiento rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 400; esperado [400, 422]"
+  },
+  {
+    "caso": "Inicio futuro rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 400; esperado [400, 422]"
+  },
+  {
+    "caso": "RUC invalido rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [400, 422]"
+  },
+  {
+    "caso": "Banco inexistente rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 404; esperado [400, 404, 422]"
+  },
+  {
+    "caso": "Documentacion faltante rechazada",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [400, 422]"
+  },
+  {
+    "caso": "Archivo no permitido rechazado",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 422; esperado [400, 422]"
+  },
+  {
+    "caso": "Cliente no envia identidad de proveedor",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Validaciones fallidas no crean filas",
+    "resultado": "APROBADO",
+    "detalle": "Sin cuentas, solicitudes o documentos nuevos"
+  },
+  {
+    "caso": "Fallo SQL inducido en documento",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 500; esperado [500]"
+  },
+  {
+    "caso": "Rollback API elimina escritura parcial",
+    "resultado": "APROBADO",
+    "detalle": "Cuenta, solicitud y documentos mantienen el conteo anterior"
+  },
+  {
+    "caso": "Doble envio concurrente no duplica",
+    "resultado": "APROBADO",
+    "detalle": "HTTP [201, 409]"
+  },
+  {
+    "caso": "Un solo expediente y una cuenta",
+    "resultado": "APROBADO",
+    "detalle": "{'solicitudes_actualizacion_identidad': 1, 'cuentas': 1, 'documentos': 7}"
+  },
+  {
+    "caso": "Solicitud propia recuperable",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Cuenta propia recuperable",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 200; esperado [200]"
+  },
+  {
+    "caso": "Cuenta pendiente de revision",
+    "resultado": "APROBADO",
+    "detalle": "PENDIENTE_VERIFICACION"
+  },
+  {
+    "caso": "Datos bancarios cifrados en reposo",
+    "resultado": "APROBADO",
+    "detalle": "Comparacion sin mostrar datos ni claves; HMAC de 64 caracteres"
+  },
+  {
+    "caso": "Cliente no obtiene cuenta privada del proveedor",
+    "resultado": "APROBADO",
+    "detalle": "HTTP 403; esperado [403]"
+  },
+  {
+    "caso": "Cuenta pendiente no se publica para pagos",
+    "resultado": "APROBADO",
+    "detalle": "Cuenta aun no aprobada"
+  },
+  {
+    "caso": "FK bancaria y rollback SQL",
+    "resultado": "APROBADO",
+    "detalle": "Banco inexistente rechazado sin alterar cuenta"
+  },
+  {
+    "caso": "No hay registros huerfanos de documentos",
+    "resultado": "APROBADO",
+    "detalle": "Consulta LEFT JOIN"
+  }
+]
