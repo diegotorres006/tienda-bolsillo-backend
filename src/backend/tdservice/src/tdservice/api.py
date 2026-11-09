@@ -61,6 +61,17 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _startup_enabled(name: str) -> bool:
+    raw = os.getenv(name, "true").strip().lower()
+    if raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        raise RuntimeError(f"{name} debe ser un booleano válido")
+    enabled = _env_bool(name, True)
+    environment = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").strip().lower()
+    if not enabled and environment not in {"dev", "development", "local", "test"}:
+        raise RuntimeError(f"{name}=false solo se permite en desarrollo o pruebas locales")
+    return enabled
+
+
 def _cors_origins() -> list[str]:
     raw = os.getenv("CORS_ALLOWED_ORIGINS", "")
     if raw.strip():
@@ -85,37 +96,33 @@ curl -X POST http://186.4.240.226:8083/test \
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    seed_enabled = _startup_enabled("SEED_ADMIN_ENABLED")
+    workers_enabled = _startup_enabled("BACKGROUND_WORKERS_ENABLED")
 
     from tdservice.app.services import chat_service as _cs
     _cs._main_loop = asyncio.get_running_loop()
 
     register_event_handlers()
 
-    from tdservice.app.services.admin_seeder import seed_admin
-    await asyncio.get_running_loop().run_in_executor(None, seed_admin)
+    if seed_enabled:
+        from tdservice.app.services.admin_seeder import seed_admin
+        await asyncio.get_running_loop().run_in_executor(None, seed_admin)
 
-    task_expired_requests = asyncio.create_task(expired_requests_worker())
-    task_expired_reservations = asyncio.create_task(expired_reservations_worker())
-    task_delivery_reminders = asyncio.create_task(delivery_reminders_worker())
-    task_subscription_reminders = asyncio.create_task(subscription_reminders_worker())
-    task_expired_chats = asyncio.create_task(expired_accepted_chats_worker())
-    task_cleanup_notifications = asyncio.create_task(cleanup_notifications_worker())
-    task_cleanup_images = asyncio.create_task(cleanup_request_images_worker())
-    task_orphaned_calls = asyncio.create_task(orphaned_calls_sweep_worker())
-    task_ampliacion_radio = asyncio.create_task(ampliacion_radio_worker())
-    task_escalamiento_traspaso = asyncio.create_task(escalamiento_traspaso_worker())
-    all_tasks = (
-        task_expired_requests,
-        task_expired_reservations,
-        task_delivery_reminders,
-        task_subscription_reminders,
-        task_expired_chats,
-        task_cleanup_notifications,
-        task_cleanup_images,
-        task_orphaned_calls,
-        task_ampliacion_radio,
-        task_escalamiento_traspaso,
-    )
+    all_tasks = []
+    if workers_enabled:
+        workers = (
+            expired_requests_worker,
+            expired_reservations_worker,
+            delivery_reminders_worker,
+            subscription_reminders_worker,
+            expired_accepted_chats_worker,
+            cleanup_notifications_worker,
+            cleanup_request_images_worker,
+            orphaned_calls_sweep_worker,
+            ampliacion_radio_worker,
+            escalamiento_traspaso_worker,
+        )
+        all_tasks = [asyncio.create_task(worker()) for worker in workers]
     try:
         yield
     finally:
