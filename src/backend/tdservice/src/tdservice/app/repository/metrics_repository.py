@@ -334,6 +334,7 @@ def get_business_metrics_por_categoria(
             func.count(Entrega.id).label("ventas_completadas"),
             ingresos.label("ingresos_totales"),
         )
+        .select_from(Oferta)
         .join(Solicitud, Solicitud.id == Oferta.solicitud_id)
         .outerjoin(Categoria, Categoria.id == Solicitud.categoria_id)
         .join(Transaccion, Transaccion.orden_id == Oferta.id)

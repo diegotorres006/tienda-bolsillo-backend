@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from tdservice.app.models.enums import MotivoAnulacionEnum
+from tdservice.app.models.enums import MotivoAnulacionEnum, TipoCuentaEnum
 from tdservice.app.utils.imagen_policy import (
     COMPROBANTE,
     validar_imagen_base64_opcional,
@@ -14,7 +14,7 @@ class CuentaCreateRequest(BaseModel):
 
     banco_id: int = Field(..., description="ID del banco (catálogo bancos)")
     numero_cuenta: str = Field(..., max_length=30)
-    tipo_cuenta: str = Field(..., description="CORRIENTE o AHORROS")
+    tipo_cuenta: TipoCuentaEnum = Field(..., description="CORRIENTE o AHORROS")
     nombre_titular: str = Field(..., max_length=150, description="Nombre completo del titular de la cuenta")
     ci_ruc: str = Field(..., max_length=13, description="CI o RUC del titular")
     email: str | None = Field(None, max_length=100, description="Email de notificación")
