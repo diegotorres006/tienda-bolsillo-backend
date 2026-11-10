@@ -109,6 +109,14 @@ if psql_db -At -c "SELECT 1 FROM information_schema.columns WHERE table_name='of
 fi
 
 echo "Aplicando migraciones posteriores a la $DUMP_HASTA..."
+# El snapshot incluye usuarios_roles, pero omite las columnas de la 035 y
+# los valores administrativos del enum de la 036. Ambas son idempotentes.
+for reconciliacion in 035_add_representante_to_clientes.sql 036_add_roles_administrativos.sql; do
+  if ! psql_db -q -v ON_ERROR_STOP=1 -f "$REPO_ROOT/database/migrations/$reconciliacion" >/dev/null; then
+    echo "ERROR: falló la migración $reconciliacion" >&2
+    fatal
+  fi
+done
 aplicadas=0
 for f in "$REPO_ROOT"/database/migrations/*.sql; do
   nombre=$(basename "$f")
