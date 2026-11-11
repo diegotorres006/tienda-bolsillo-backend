@@ -1,0 +1,22 @@
+{
+  "01-registro-vacio-escritorio.jpg": "43af8134acc6c5f93f88c870526d0975eaf4817558bf86295619c81da46822ca",
+  "02-registro-datos-invalidos.jpg": "0ffaac09150c7a82d80541a8452ed0d6e800499d39df1f60002a0f965510e288",
+  "03-tributarios-obligatorios.jpg": "0c67f42709a1faabd17000cf3ca2c7c14a0a435d3b084345fca5811c2a9c9ef0",
+  "04-fecha-inicio-igual-nacimiento.jpg": "f2c2a11932fe36b198e60d84724d23452c69e04afdce7974455ba76704eac9a6",
+  "05-locales-obligatorios.jpg": "273b0c36ab10055c8740cd92ad89ee84d9c936062ee1cf6ff788d0aa54ef19d7",
+  "06-horario-invalido.jpg": "b4d6ea6ce54d0c774eae46907a06d196046caeaba76ad207d188d64d580ab961",
+  "07-banca-obligatorios.jpg": "d92a4fb70320e585db6e54b0cc86a27f25d4a9ca7e17e525409768b9adc45cf1",
+  "08-vista-previa-escritorio.jpg": "906cfe0e7fda24f8e2f8c5e3485815f97c81cdbd4fc6783844bf6b49ec181fcf",
+  "09-vista-previa-movil-390.jpg": "2f490b0dad80106ea18ffcc77d3c03e524d161e19a4b22f27984c4038d4fd589",
+  "10-locales-movil-360.jpg": "101d9a84cbb26c6f517896a2c39fb227def1de08dde8704199bfd392bcbc961d",
+  "11-selector-hora-movil.jpg": "18f2533cfcab880f5b95a1c393a463a9628c6c2802692dfe12f12b7843e1a04a",
+  "12-banca-movil-360.jpg": "ece2d038dd3162fff9cf2fd34e0094e9d3bd567859cc24e98fe8961238d97078",
+  "13-tributarios-movil-360.jpg": "8543319f9d0a58c1ecc2c3d4eed5e476a4155aa1199ede3983e29d7d181d84f9",
+  "14-recarga-pierde-borrador.jpg": "a8d793f36532a55e67aefc07a174a6b327cb60d568a9bbc21a8fb4ff36819388",
+  "15-dashboard-expediente-pendiente.jpg": "f77500decd52a47c184d502eb18f19cc8bbb1076e47351bb0fcf4710b276d8a2",
+  "16-cpanel-solicitud-visible.jpg": "4a0da5ad3d775eb05a9bb41ab1ac11e8b7546821474a42c638a47a727d4aa9c7",
+  "17-detalle-solicitud-documentos.jpg": "50fcc6c85f7b61cc4bc26beb8eeff50a85087f5969b1e88ecb18ab7fcbc4c31f",
+  "18-documento-sin-autorizacion.jpg": "c817a7f38a901e33f4889172ad52375f00987b7b8b81df64d7903776115805cb",
+  "19-banca-pendiente-cpanel.jpg": "ee0dbb544608443db5a9bd6648cf5a71787d9232524ad8be40c943504125b696",
+  "20-cpanel-vista-adicional-1280.jpg": "ee0dbb544608443db5a9bd6648cf5a71787d9232524ad8be40c943504125b696"
+}
