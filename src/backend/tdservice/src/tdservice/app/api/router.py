@@ -11,6 +11,7 @@ from tdservice.app.api.v1.addresses import router as addresses_router
 from tdservice.app.api.v1.admin_usuarios import router as admin_usuarios_router
 from tdservice.app.api.v1.app_config import router as app_config_router
 from tdservice.app.api.v1.auth import router as auth_router
+from tdservice.app.api.v1.business_email_auth import router as business_email_auth_router
 from tdservice.app.api.v1.bancos import router as banco_router
 from tdservice.app.api.v1.banners import router as banners_router
 from tdservice.app.api.v1.calificaciones import router as calificaciones_router
@@ -61,6 +62,7 @@ router_v1.include_router(stores_router)
 router_v1.include_router(customers_router)
 router_v1.include_router(providers_router)
 router_v1.include_router(auth_router)
+router_v1.include_router(business_email_auth_router)
 router_v1.include_router(streaming_router)
 router_v1.include_router(fcm_router)
 router_v1.include_router(calificaciones_router)

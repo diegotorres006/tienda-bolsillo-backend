@@ -65,8 +65,8 @@ if (-not $Stop) {
     }
     $migrationFiles = @(Get-ChildItem -LiteralPath $MigrationsPath -Filter '*.sql' |
         Where-Object { $_.Name -match '^\d+_' -and [int]($_.Name.Split('_')[0]) -ge 34 -and
-            [int]($_.Name.Split('_')[0]) -le 115 } | Sort-Object Name)
-    foreach ($number in 34..115) {
+            [int]($_.Name.Split('_')[0]) -le 116 } | Sort-Object Name)
+    foreach ($number in 34..116) {
         if (-not ($migrationFiles | Where-Object { [int]($_.Name.Split('_')[0]) -eq $number })) {
             throw "Falta la migracion $number. Actualiza el repositorio antes de continuar."
         }
@@ -76,7 +76,7 @@ if (-not $Stop) {
     if (-not $providerInsert.Success) { throw 'El seeder de categorias cambio; revisar antes de usarlo.' }
     $categorySql = $categorySql.Substring(0, $providerInsert.Index)
     if ($ValidateOnly) {
-        Write-Host "Archivos y migraciones 034-115 disponibles ($($migrationFiles.Count) archivos)."
+        Write-Host "Archivos y migraciones 034-116 disponibles ($($migrationFiles.Count) archivos)."
         Write-Host 'Validacion sin Docker, sin restauracion y sin cambios de conexion.'
         exit 0
     }
@@ -167,6 +167,10 @@ DO $$ BEGIN
   END IF;
   IF NOT EXISTS(SELECT 1 FROM planes WHERE tipo='FREEMIUM' AND dias_prueba_gratis=45) THEN
     RAISE EXCEPTION 'Falta plan gratuito de 45 dias';
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema='public'
+                AND table_name='business_email_verifications') THEN
+    RAISE EXCEPTION 'Falta tabla business_email_verifications';
   END IF;
 END $$;
 COMMIT;
