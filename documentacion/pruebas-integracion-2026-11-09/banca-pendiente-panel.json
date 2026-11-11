@@ -1,0 +1,8 @@
+{
+  "caso": "Mesa de Ayuda oculta cuenta pendiente",
+  "http_endpoint_usado_por_panel": 200,
+  "filas_endpoint_panel": 0,
+  "http_consulta_propietario": 200,
+  "cuentas_propietario_incluyendo_pendientes": 1,
+  "estado_sql": "PENDIENTE_VERIFICACION"
+}

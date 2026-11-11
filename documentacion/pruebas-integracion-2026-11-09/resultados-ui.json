@@ -1,0 +1,72 @@
+[
+  {
+    "caso": "Vista previa coincide con datos ficticios",
+    "resultado": "APROBADO",
+    "detalle": "RUC, fechas, nombre, categoria, matriz, ubicacion, horario, banco y adjuntos visibles"
+  },
+  {
+    "caso": "Avanzar y retroceder conserva datos y adjuntos",
+    "resultado": "APROBADO",
+    "detalle": "Banca y local editables, regreso a vista previa sin repetir adjuntos; activacion de editar por Enter"
+  },
+  {
+    "caso": "Vista previa movil 390",
+    "resultado": "APROBADO",
+    "detalle": "Sin desborde horizontal; captura 09"
+  },
+  {
+    "caso": "Pasos tributarios, locales y banca en movil 360",
+    "resultado": "APROBADO",
+    "detalle": "Sin desborde horizontal en los tres pasos; selector de hora abre y cancela"
+  },
+  {
+    "caso": "Recarga durante formulario",
+    "resultado": "DEFECTO",
+    "detalle": "Tras recargar se pierde el borrador y el acceso deriva a Continúa desde la aplicación; no recupera campos ni adjuntos"
+  },
+  {
+    "caso": "CPanel abre documento adjunto",
+    "resultado": "DEFECTO",
+    "detalle": "El enlace directo a documento protegido abre sin Authorization; respuesta Not authenticated"
+  },
+  {
+    "caso": "Registro vacio y formatos invalidos",
+    "resultado": "APROBADO",
+    "detalle": "Errores de correo, celular, longitud y confirmacion; capturas 01-02"
+  },
+  {
+    "caso": "Tributarios obligatorios y fecha de nacimiento",
+    "resultado": "APROBADO",
+    "detalle": "Bloqueo de campos vacios e inicio igual al nacimiento; capturas 03-04"
+  },
+  {
+    "caso": "Locales y horarios invalidos",
+    "resultado": "APROBADO",
+    "detalle": "Ubicacion, fotos y horarios exigidos; apertura posterior al cierre bloqueada; capturas 05-06"
+  },
+  {
+    "caso": "Banca obligatoria",
+    "resultado": "APROBADO",
+    "detalle": "Campos vacios bloqueados antes de vista previa; captura 07"
+  },
+  {
+    "caso": "CPanel recupera expediente real local",
+    "resultado": "APROBADO",
+    "detalle": "Dashboard y listado muestran una solicitud, siete documentos; capturas 15-17"
+  },
+  {
+    "caso": "Mesa de Ayuda con cuenta pendiente",
+    "resultado": "DEFECTO",
+    "detalle": "Muestra Sin cuentas bancarias pese a existir una cuenta PENDIENTE_VERIFICACION; captura 19 y SQL"
+  },
+  {
+    "caso": "Etiqueta de rol administrativo",
+    "resultado": "DEFECTO",
+    "detalle": "ADMINISTRADOR se muestra como Administrador de Plataforma, aunque los permisos son distintos; captura 15 y matriz CLAD"
+  },
+  {
+    "caso": "Alta completa desde navegador con OTP",
+    "resultado": "BLOQUEADO",
+    "detalle": "SMTP2GO conserva clave de ejemplo; no se envio correo ni se creo la cuenta del borrador web"
+  }
+]

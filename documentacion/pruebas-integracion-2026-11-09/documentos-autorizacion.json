@@ -1,0 +1,8 @@
+{
+  "caso": "Enlace de documento protegido del CPanel",
+  "sin_token_http": 403,
+  "con_token_http": 200,
+  "mime_autorizado": "image/png",
+  "bytes_autorizados": 90,
+  "conclusion": "Archivo existe y API autoriza con token; enlace directo de navegador no envia token"
+}

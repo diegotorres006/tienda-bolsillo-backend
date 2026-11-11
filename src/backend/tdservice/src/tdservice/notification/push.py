@@ -10,6 +10,27 @@ class InvalidFcmTokenError(Exception):
     """Token FCM inválido, no registrado o pertenece a otro remitente."""
 
 
+class FirebaseDisabledError(RuntimeError):
+    """Push delivery is explicitly disabled in a local/test environment."""
+
+
+def _firebase_enabled() -> bool:
+    raw = os.getenv("FIREBASE_ENABLED", "true").strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw not in {"0", "false", "no", "off"}:
+        raise RuntimeError("FIREBASE_ENABLED debe ser un booleano válido")
+    environment = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").strip().lower()
+    if environment not in {"dev", "development", "local", "test"}:
+        raise RuntimeError("FIREBASE_ENABLED=false solo se permite en desarrollo o pruebas locales")
+    return False
+
+
+def _require_firebase_enabled() -> None:
+    if not _firebase_enabled():
+        raise FirebaseDisabledError("Firebase desactivado: no se enviaron notificaciones push")
+
+
 def _get_env_value(env_var: str, default=None):
     value = os.getenv(env_var)
     return value if value not in (None, "") else default
@@ -77,6 +98,8 @@ def _get_firebase_creds() -> dict:
 
 
 def init_firebase():
+    if not _firebase_enabled():
+        return
     if not firebase_admin._apps:
         firebase_creds = _get_firebase_creds()
         cred = credentials.Certificate(firebase_creds)
@@ -183,6 +206,7 @@ def send_each_push_notifications(
     (ej. detectar tokens muertos) sin que un fallo tumbe a los demás."""
     if not messages:
         return []
+    _require_firebase_enabled()
     return messaging.send_each(messages).responses
 
 
@@ -199,6 +223,7 @@ def send_web_push_notification(
     body: str,
     data: dict | None = None,
 ) -> str:
+    _require_firebase_enabled()
     msg = _build_web_message(fcm_token=fcm_token, title=title, body=body, data=data)
 
     try:
@@ -212,6 +237,7 @@ def send_call_notification(
     fcm_token: str,
     data: dict,
 ) -> str:
+    _require_firebase_enabled()
     msg = messaging.Message(
         token=fcm_token,
         android=messaging.AndroidConfig(
@@ -244,6 +270,7 @@ def send_mobile_push_notification(
     body: str,
     data: dict | None = None,
 ) -> str:
+    _require_firebase_enabled()
     msg = _build_mobile_message(fcm_token=fcm_token, title=title, body=body, data=data)
 
     try:

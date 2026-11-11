@@ -10,8 +10,8 @@
 -- levantado parecería roto sin motivo.
 --
 -- Credenciales (ambos): Test1234!
---   cliente@test.local     CLIENTE_FINAL, nivel N1_APROBADO
---   proveedor@test.local   PROVEEDOR, local en el centro de Cuenca
+--   cliente@example.com     CLIENTE_FINAL, nivel N1_APROBADO
+--   proveedor@example.com   PROVEEDOR, local en el centro de Cuenca
 --
 -- El hash es argon2id generado con el propio hasher del servicio
 -- (tdservice.app.utils.password.hash_password).
@@ -27,13 +27,13 @@ DELETE FROM proveedor_categoria WHERE proveedor_id IN (
 DELETE FROM proveedores WHERE codigo_proveedor LIKE 'TEST-%';
 DELETE FROM clientes WHERE codigo_cliente LIKE 'TEST-%';
 DELETE FROM usuarios_roles WHERE usuario_id IN (
-    SELECT id FROM usuarios WHERE email IN ('cliente@test.local', 'proveedor@test.local'));
-DELETE FROM usuarios WHERE email IN ('cliente@test.local', 'proveedor@test.local');
+    SELECT id FROM usuarios WHERE email IN ('cliente@example.com', 'proveedor@example.com'));
+DELETE FROM usuarios WHERE email IN ('cliente@example.com', 'proveedor@example.com');
 
 WITH nuevo_usuario AS (
     INSERT INTO usuarios (email, password_hash, estado, email_verified,
                           acepta_terminos, acepta_uso_datos)
-    VALUES ('cliente@test.local',
+    VALUES ('cliente@example.com',
             '$argon2id$v=19$m=65536,t=3,p=4$k9dzmIWzqcQ+1Z7JmL2kLQ$xp2olT87q01GRQHqPNzsEnEYUm+giMz9rFfrzE671TI',
             'ACTIVO', true, true, true)
     RETURNING id
@@ -49,7 +49,7 @@ FROM nuevo_usuario;
 WITH nuevo_usuario AS (
     INSERT INTO usuarios (email, password_hash, estado, email_verified,
                           acepta_terminos, acepta_uso_datos)
-    VALUES ('proveedor@test.local',
+    VALUES ('proveedor@example.com',
             '$argon2id$v=19$m=65536,t=3,p=4$k9dzmIWzqcQ+1Z7JmL2kLQ$xp2olT87q01GRQHqPNzsEnEYUm+giMz9rFfrzE671TI',
             'ACTIVO', true, true, true)
     RETURNING id
