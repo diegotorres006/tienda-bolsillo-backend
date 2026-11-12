@@ -168,7 +168,7 @@ def download_my_document(
     if documento.contenido_pdf is not None:
         return Response(
             content=documento.contenido_pdf,
-            media_type="application/pdf",
+            media_type=documento.mime_type or "application/pdf",
             headers={
                 "Content-Disposition": f'attachment; filename="{documento.nombre_archivo}"'
             },
@@ -178,6 +178,6 @@ def download_my_document(
 
     return FileResponse(
         path=str(file_path),
-        media_type="application/pdf",
+        media_type=documento.mime_type or "application/pdf",
         filename=documento.nombre_archivo,
     )

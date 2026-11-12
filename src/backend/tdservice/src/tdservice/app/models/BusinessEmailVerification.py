@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Integer, String, TIMESTAMP
+from sqlalchemy import Boolean, Integer, String, Text, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tdservice.app.core.database import Base
@@ -27,6 +27,10 @@ class BusinessEmailVerification(Base):
     verified_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, nullable=True)
     proof_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     proof_expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, nullable=True)
+    delivery_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    delivery_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, nullable=False, default=datetime.now
     )

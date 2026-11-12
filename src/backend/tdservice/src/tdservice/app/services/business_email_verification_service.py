@@ -9,7 +9,8 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from tdservice.app.utils.email_validation import normalize_and_validate_email_deliverability
 
 from tdservice.app.core.config import get_env_int
 from tdservice.app.core.exceptions import DataUsageNotAcceptedError, TermsNotAcceptedError
@@ -114,7 +115,9 @@ class BusinessEmailVerificationService:
         if not payload.usuario.acepta_uso_datos:
             raise DataUsageNotAcceptedError("Debes aceptar la política de uso de datos.")
 
-        normalized_email = str(payload.usuario.email).strip().lower()
+        normalized_email = normalize_and_validate_email_deliverability(
+            str(payload.usuario.email)
+        )
         normalized_phone = payload.telefono.strip()
 
         check_rate_limit(
@@ -179,6 +182,8 @@ class BusinessEmailVerificationService:
                 verified_at=None,
                 proof_hash=None,
                 proof_expires_at=None,
+                delivery_status="pending",
+                delivery_error=None,
             )
             db.add(record)
         else:
@@ -194,6 +199,8 @@ class BusinessEmailVerificationService:
             record.verified_at = None
             record.proof_hash = None
             record.proof_expires_at = None
+            record.delivery_status = "pending"
+            record.delivery_error = None
 
         try:
             db.commit()
@@ -206,7 +213,8 @@ class BusinessEmailVerificationService:
 
         # Envío en segundo plano (mismo patrón no bloqueante que EmailPreVerificationService)
         # para responder de inmediato y que el usuario pueda abrir la ventana del código al instante.
-        self._dispatch_email_background(normalized_email, code)
+        bind = db.get_bind()
+        self._dispatch_email_background(normalized_email, code, bind)
 
         return BusinessEmailRequestResponse(
             email=normalized_email,
@@ -214,7 +222,33 @@ class BusinessEmailVerificationService:
             expires_in_minutes=CODE_EXPIRE_MINUTES,
         )
 
-    def _dispatch_email_background(self, email: str, code: str) -> None:
+    def _record_delivery_outcome(
+        self, bind, email: str, status_val: str, error_msg: str | None
+    ) -> None:
+        if bind is None:
+            return
+        if (
+            getattr(getattr(bind, "dialect", None), "name", None) == "sqlite"
+            and type(getattr(bind, "pool", None)).__name__ == "StaticPool"
+        ):
+            # En pruebas SQLite :memory: con StaticPool una sola conexión se comparte entre hilos.
+            return
+        try:
+            SessionCls = sessionmaker(bind=bind, autocommit=False, autoflush=False)
+            with SessionCls() as session:
+                rec = (
+                    session.query(BusinessEmailVerification)
+                    .filter(BusinessEmailVerification.email == email)
+                    .first()
+                )
+                if rec is not None:
+                    rec.delivery_status = status_val
+                    rec.delivery_error = error_msg
+                    session.commit()
+        except Exception:
+            logger.debug("No se pudo registrar delivery_status para %s", email, exc_info=True)
+
+    def _dispatch_email_background(self, email: str, code: str, bind=None) -> None:
         email_service = self._get_email_service()
 
         def _send() -> None:
@@ -229,13 +263,46 @@ class BusinessEmailVerificationService:
                         "El proveedor de correo rechazó el envío en segundo plano a %s",
                         email,
                     )
+                    self._record_delivery_outcome(
+                        bind,
+                        email,
+                        "failed",
+                        "El servicio de correo no pudo confirmar el envío.",
+                    )
+                else:
+                    self._record_delivery_outcome(bind, email, "sent", None)
             except Exception:
                 logger.exception(
                     "Error enviando correo de verificación de negocio en segundo plano a %s",
                     email,
                 )
+                self._record_delivery_outcome(
+                    bind,
+                    email,
+                    "failed",
+                    "No se pudo entregar el código al correo indicado. Usa reenviar código si no llega.",
+                )
 
         threading.Thread(target=_send, daemon=True).start()
+
+    def get_delivery_status(self, db: Session, email: str, challenge: str) -> dict:
+        normalized_email = email.strip().lower()
+        record = (
+            db.query(BusinessEmailVerification)
+            .filter(BusinessEmailVerification.email == normalized_email)
+            .first()
+        )
+        if record is None or not hmac.compare_digest(
+            record.challenge_hash, _sha256(challenge.strip())
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Solicitud de verificación no encontrada.",
+            )
+        return {
+            "delivery_status": getattr(record, "delivery_status", "pending") or "pending",
+            "delivery_error": getattr(record, "delivery_error", None),
+        }
 
     def verify_code(
         self,

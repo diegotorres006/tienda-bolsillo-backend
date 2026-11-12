@@ -57,19 +57,25 @@ def get_by_usuario_id_todos_estados(db: Session, usuario_id: int) -> list[Cuenta
     )
 
 
-def get_by_proveedor_id(db: Session, proveedor_id: int) -> list[Cuenta]:
-    """Busca cuentas activas del usuario asociado a un proveedor."""
+def get_by_proveedor_id(
+    db: Session, proveedor_id: int, incluir_pendientes: bool = False
+) -> list[Cuenta]:
+    """Busca cuentas del usuario asociado a un proveedor."""
     from sqlalchemy.orm import selectinload
 
     from tdservice.app.models.Proveedor import Proveedor
-    return (
+    query = (
         db.query(Cuenta)
         .options(selectinload(Cuenta.banco))
         .join(Usuario, Cuenta.usuario_id == Usuario.id)
         .join(Proveedor, Proveedor.usuario_id == Usuario.id)
-        .filter(Proveedor.id == proveedor_id, Cuenta.estado == EstadoCuentaEnum.ACTIVO)
-        .all()
+        .filter(Proveedor.id == proveedor_id)
     )
+    if incluir_pendientes:
+        query = query.filter(Cuenta.estado != EstadoCuentaEnum.INACTIVO)
+    else:
+        query = query.filter(Cuenta.estado == EstadoCuentaEnum.ACTIVO)
+    return query.all()
 
 
 def get_by_numero_cuenta(db: Session, numero_cuenta: str) -> Cuenta | None:

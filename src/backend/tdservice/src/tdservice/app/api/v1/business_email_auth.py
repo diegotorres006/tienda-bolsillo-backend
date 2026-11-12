@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -39,6 +39,19 @@ def request_business_email_verification(
     )
 
 
+@router.get("/business-email/status")
+def get_business_email_status(
+    email: str = Query(...),
+    challenge: str = Query(..., min_length=40, max_length=256),
+    db: Session = Depends(get_db),
+):
+    return BusinessEmailVerificationService().get_delivery_status(
+        db=db,
+        email=email,
+        challenge=challenge,
+    )
+
+
 @router.post("/business-email/verify", response_model=BusinessEmailVerifyResponse)
 def verify_business_email_code(
     request: Request,
@@ -63,7 +76,7 @@ def complete_business_registration(
     signup_payload: str = Form(...),
     documento_ruc: UploadFile | None = File(None),
     documento_cedula_representante: UploadFile | None = File(None),
-    documento_cert_bancario: UploadFile | None = File(None),
+    documento_cert_bancario: list[UploadFile] = File(default=[]),
     documento_nombramiento: UploadFile | None = File(None),
     documento_fotos_establecimiento: list[UploadFile] | None = File(None),
     db: Session = Depends(get_db),

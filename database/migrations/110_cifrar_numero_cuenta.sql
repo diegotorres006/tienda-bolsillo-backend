@@ -33,15 +33,19 @@
 BEGIN;
 
 DO $$
+DECLARE
+    row_count BIGINT;
 BEGIN
     IF EXISTS (
         SELECT 1 FROM information_schema.columns
-         WHERE table_name = 'cuentas' AND column_name = 'numero_cuenta'
+         WHERE table_schema = 'public' AND table_name = 'cuentas' AND column_name = 'numero_cuenta'
     ) THEN
-        UPDATE documentos SET cuenta_id = NULL WHERE cuenta_id IS NOT NULL;
-        UPDATE solicitudes_actualizacion_identidad SET cuenta_id = NULL WHERE cuenta_id IS NOT NULL;
-        DELETE FROM transferencias;
-        DELETE FROM cuentas;
+        SELECT COUNT(*) INTO row_count FROM cuentas;
+        IF row_count > 0 THEN
+            RAISE EXCEPTION
+                'cuentas contiene % registros en texto plano. Ejecuta primero scripts/encrypt_existing_bank_accounts.py para cifrar sin borrar cuentas ni transferencias.',
+                row_count;
+        END IF;
     END IF;
 END $$;
 
