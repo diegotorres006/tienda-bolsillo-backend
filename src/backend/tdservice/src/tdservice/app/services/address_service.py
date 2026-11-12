@@ -21,7 +21,12 @@ from tdservice.app.schemas.response.direccion import (
     DireccionSchema,
     PaginatedDireccionesResponse,
 )
+from tdservice.app.core.exceptions import LocationCoverageError
 from tdservice.app.services.interfaces.address_service import IAddressService
+from tdservice.app.utils.location_validation import (
+    validate_cuenca_coverage,
+    validate_ecuador_geography,
+)
 
 
 class AddressService(IAddressService):
@@ -148,6 +153,14 @@ class AddressService(IAddressService):
                 address_data.canton_id,
                 address_data.parroquia_id,
             )
+            validate_ecuador_geography(
+                float(address_data.latitud),
+                float(address_data.longitud),
+                address_data.provincia_id,
+            )
+            validate_cuenca_coverage(
+                db, float(address_data.latitud), float(address_data.longitud)
+            )
 
             if address_data.es_principal:
                 self._handle_principal_address(
@@ -186,6 +199,8 @@ class AddressService(IAddressService):
             created_address = create_address(db, address)
             return DireccionSchema.model_validate(created_address)
 
+        except LocationCoverageError:
+            raise
         except HTTPException:
             raise
         except Exception as e:
@@ -305,6 +320,15 @@ class AddressService(IAddressService):
                 address.referencia = address_data.referencia
             if address_data.detalles is not None:
                 address.detalles = address_data.detalles
+            new_lat = address_data.latitud if address_data.latitud is not None else address.latitud
+            new_lon = address_data.longitud if address_data.longitud is not None else address.longitud
+            if new_lat is not None and new_lon is not None and (
+                address_data.latitud is not None
+                or address_data.longitud is not None
+                or address_data.provincia_id is not None
+            ):
+                validate_ecuador_geography(float(new_lat), float(new_lon), provincia_id)
+                validate_cuenca_coverage(db, float(new_lat), float(new_lon))
             if address_data.latitud is not None:
                 address.latitud = address_data.latitud
             if address_data.longitud is not None:
@@ -339,6 +363,8 @@ class AddressService(IAddressService):
 
             return DireccionSchema.model_validate(updated_address)
 
+        except LocationCoverageError:
+            raise
         except HTTPException:
             raise
         except Exception as e:

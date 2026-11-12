@@ -18,6 +18,10 @@ from tdservice.app.api.v1.calificaciones import router as calificaciones_router
 from tdservice.app.api.v1.categorias import router as categorias_router
 from tdservice.app.api.v1.chat import router as chat_router
 from tdservice.app.api.v1.client_addresses import router as client_addresses_router
+from tdservice.app.api.v1.contact import router as contact_router
+from tdservice.app.api.v1.crm import router as crm_router
+from tdservice.app.api.v1.health import router as health_router
+from tdservice.app.api.v1.seguridad import router as seguridad_router
 from tdservice.app.api.v1.cuentas import router as cuenta_router
 from tdservice.app.api.v1.cumplimiento import router as cumplimiento_router
 from tdservice.app.api.v1.customers import router as customers_router
@@ -90,3 +94,7 @@ router_v1.include_router(banners_router)
 router_v1.include_router(pagos_router)
 router_v1.include_router(parametros_sistema_router)
 router_v1.include_router(transfers_router)
+router_v1.include_router(health_router)
+router_v1.include_router(contact_router)
+router_v1.include_router(seguridad_router)
+router_v1.include_router(crm_router)

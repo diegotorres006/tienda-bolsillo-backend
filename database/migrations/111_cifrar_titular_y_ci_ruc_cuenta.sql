@@ -20,14 +20,19 @@
 BEGIN;
 
 DO $$
+DECLARE
+    row_count BIGINT;
 BEGIN
     IF EXISTS (
         SELECT 1 FROM information_schema.columns
-         WHERE table_name = 'cuentas' AND column_name = 'nombre_titular'
+         WHERE table_schema = 'public' AND table_name = 'cuentas' AND column_name = 'nombre_titular'
     ) THEN
-        UPDATE documentos SET cuenta_id = NULL WHERE cuenta_id IS NOT NULL;
-        DELETE FROM transferencias;
-        DELETE FROM cuentas;
+        SELECT COUNT(*) INTO row_count FROM cuentas;
+        IF row_count > 0 THEN
+            RAISE EXCEPTION
+                'cuentas contiene % registros sin cifrar nombre_titular/ci_ruc. Ejecuta primero scripts/encrypt_existing_bank_accounts.py.',
+                row_count;
+        END IF;
     END IF;
 END $$;
 

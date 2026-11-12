@@ -1106,6 +1106,9 @@ class IdentityUpdateService(IIdentityUpdateService):
                         EstadoProveedorEnum.PERFIL_INCOMPLETO,
                     ):
                         proveedor.estado = EstadoProveedorEnum.ACTIVO
+                    if revisor_usuario_id is not None:
+                        proveedor.verificado_por = revisor_usuario_id
+                        proveedor.fecha_verificacion = now
                     proveedor.updated_at = now
         else:
             # Actualización posterior de proveedor: mover PRE_ → campos oficiales.
@@ -1133,6 +1136,9 @@ class IdentityUpdateService(IIdentityUpdateService):
                         EstadoProveedorEnum.PERFIL_INCOMPLETO,
                     ):
                         proveedor.estado = EstadoProveedorEnum.ACTIVO
+                    if revisor_usuario_id is not None:
+                        proveedor.verificado_por = revisor_usuario_id
+                        proveedor.fecha_verificacion = now
                     proveedor.updated_at = now
 
         # No se desvincula el documento de la solicitud (ya no se hace
@@ -1149,8 +1155,11 @@ class IdentityUpdateService(IIdentityUpdateService):
         # Cuenta bancaria en verificación (ver migración 099) -- aplica
         # tanto al alta inicial de Nivel 1 (solicitud con identidad +
         # cuenta_id juntos) como a una solicitud de solo-cuenta posterior.
-        if solicitud.cuenta_id:
-            cuenta = db.query(Cuenta).filter(Cuenta.id == solicitud.cuenta_id).first()
+        cuenta_ids_to_activate = {
+            cid for cid in [solicitud.cuenta_id, *[d.cuenta_id for d in solicitud.documentos]] if cid
+        }
+        for cid in cuenta_ids_to_activate:
+            cuenta = db.query(Cuenta).filter(Cuenta.id == cid).first()
             if cuenta and cuenta.estado == EstadoCuentaEnum.PENDIENTE_VERIFICACION:
                 cuenta.estado = EstadoCuentaEnum.ACTIVO
                 cuenta.updated_at = now

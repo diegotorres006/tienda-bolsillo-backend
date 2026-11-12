@@ -14,12 +14,24 @@ def build_provider_documents_map(
     single_fields = (
         (TipoDocumentoEnum.RUC_DOC, documento_ruc),
         (TipoDocumentoEnum.COPIA_CEDULA, documento_cedula_representante),
-        (TipoDocumentoEnum.CERT_BANCARIO, documento_cert_bancario),
         (TipoDocumentoEnum.NOMBRAMIENTO_REPRESENTANTE, documento_nombramiento),
     )
     for doc_type, upload in single_fields:
         if upload is not None and getattr(upload, "filename", None):
             documentos[doc_type] = [upload]
+
+    cert_items = (
+        documento_cert_bancario
+        if isinstance(documento_cert_bancario, list)
+        else ([documento_cert_bancario] if documento_cert_bancario is not None else [])
+    )
+    certs = [
+        cert
+        for cert in cert_items
+        if cert is not None and getattr(cert, "filename", None)
+    ]
+    if certs:
+        documentos[TipoDocumentoEnum.CERT_BANCARIO] = certs
 
     fotos = [
         foto
