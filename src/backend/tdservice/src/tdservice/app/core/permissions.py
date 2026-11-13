@@ -29,6 +29,8 @@ ROLES_INTERNOS: frozenset[RolUsuarioEnum] = frozenset(
         RolUsuarioEnum.ADMIN_PLATAFORMA,
         RolUsuarioEnum.ADMIN_SEGURIDAD,
         RolUsuarioEnum.SOPORTE_VENTAS,
+        RolUsuarioEnum.MARKETING,
+        RolUsuarioEnum.CONTABILIDAD,
         RolUsuarioEnum.AUDITOR_SEGURIDAD,
         RolUsuarioEnum.ANALISTA_NEGOCIO,
     }
@@ -47,12 +49,21 @@ ROLE_PERMISSIONS: dict[RolUsuarioEnum, dict[str, set[AccionCLAD]]] = {
         "catalogos": set(_CLAD_COMPLETO),
         "monitoreo": {AccionCLAD.LISTAR},
         "banners_publicidad": set(_CLAD_COMPLETO),
+        "mesa_ayuda": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "mi_negocio": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "crm": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "suscripciones": {AccionCLAD.LISTAR},
+        "bitacoras": {AccionCLAD.LISTAR},
     },
     RolUsuarioEnum.ADMINISTRADOR: {
         "banners_publicidad": set(_CLAD_COMPLETO),
         # La consola de soporte vive en el mismo perfil que los banners: sin
         # esto, la app le muestra la entrada y el backend le responde 403.
         "mesa_ayuda": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "mi_negocio": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "crm": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "suscripciones": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "pagos": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
         # Idem para la pantalla de parámetros de sistema: sin esto, la app
         # muestra la entrada y el backend responde 403 al listar/editar.
         "configuracion_sistema": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
@@ -60,6 +71,7 @@ ROLE_PERMISSIONS: dict[RolUsuarioEnum, dict[str, set[AccionCLAD]]] = {
     RolUsuarioEnum.ADMIN_SEGURIDAD: {
         "usuarios_internos": set(_CLAD_COMPLETO),
         "roles_permisos": set(_CLAD_COMPLETO),
+        "bitacoras": {AccionCLAD.LISTAR},
     },
     RolUsuarioEnum.SOPORTE_VENTAS: {
         "cliente_final": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
@@ -69,6 +81,20 @@ ROLE_PERMISSIONS: dict[RolUsuarioEnum, dict[str, set[AccionCLAD]]] = {
         "convenios": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
         "mesa_ayuda": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
         "suscripciones": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "pagos": {AccionCLAD.LISTAR},
+    },
+    RolUsuarioEnum.MARKETING: {
+        "crm": {AccionCLAD.CREAR, AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "campanas": set(_CLAD_COMPLETO),
+        "banners_publicidad": set(_CLAD_COMPLETO),
+        "mi_negocio": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "mesa_ayuda": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+    },
+    RolUsuarioEnum.CONTABILIDAD: {
+        "suscripciones": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "pagos": {AccionCLAD.LISTAR, AccionCLAD.ACTUALIZAR},
+        "crm": {AccionCLAD.LISTAR},
+        "mi_negocio": {AccionCLAD.LISTAR},
     },
     RolUsuarioEnum.AUDITOR_SEGURIDAD: {
         "usuarios_internos": {AccionCLAD.LISTAR},

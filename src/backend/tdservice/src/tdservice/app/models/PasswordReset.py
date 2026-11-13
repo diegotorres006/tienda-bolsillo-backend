@@ -29,24 +29,32 @@ class PasswordReset(Base):
     # contraseñas) -- antes se guardaba en texto plano y además embebido
     # sin cifrar dentro de un JWT, ver migración 109.
     code_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     intentos_fallidos: Mapped[int] = mapped_column(default=0, server_default="0")
     estado: Mapped[EstadoPasswordResetEnum] = mapped_column(
         Enum(EstadoPasswordResetEnum, name="estado_password_reset_enum", create_type=False),
         default=EstadoPasswordResetEnum.ACTIVO,
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.now, onupdate=datetime.now
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
     
     usuario: Mapped["Usuario"] = relationship("Usuario")
     
     def is_expired(self) -> bool:
-        """Verifica si el token ha expirado, considerando timezone"""
-        now = datetime.now(UTC) if self.expires_at.tzinfo else datetime.now()
-        return now >= self.expires_at
+        """Verifica si el token ha expirado usando instantes UTC consistentes."""
+        exp = (
+            self.expires_at
+            if self.expires_at.tzinfo is not None
+            else self.expires_at.replace(tzinfo=UTC)
+        )
+        return datetime.now(UTC) >= exp
     
     def is_used(self) -> bool:
         """Verifica si el token ya fue usado"""

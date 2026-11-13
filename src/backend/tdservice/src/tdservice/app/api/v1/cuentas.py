@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
 from tdservice.app.core.exceptions import BussinesException
+from tdservice.app.core.permissions import AccionCLAD, has_permission
 from tdservice.app.core.security import get_current_user
+from tdservice.app.utils.audit_log import record_audit_log
 from tdservice.app.models.Cuenta import Cuenta
 from tdservice.app.models.enums import EstadoCuentaEnum, TipoCuentaEnum
 from tdservice.app.models.Usuario import Usuario
@@ -24,6 +26,15 @@ from tdservice.app.services.interfaces.identity_update_service import (
 )
 
 router = APIRouter(prefix="/cuentas", tags=["Cuentas Bancarias"])
+
+
+def _has_cuentas_admin_permission(user: Usuario, accion: AccionCLAD) -> bool:
+    roles = getattr(user, "roles", None) or []
+    active_roles = [r.rol for r in roles if getattr(r, "activo", False)]
+    return any(
+        has_permission(rol, "mesa_ayuda", accion) or has_permission(rol, "mi_negocio", accion)
+        for rol in active_roles
+    )
 
 
 @router.get(
@@ -63,10 +74,19 @@ def get_by_usuario(
 )
 def get_by_proveedor(
     proveedor_id: int,
+    incluir_pendientes: bool = False,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
+    current_user: Usuario = Depends(get_current_user),
 ):
-    return cuenta_repository.get_by_proveedor_id(db, proveedor_id)
+    allow_pending = False
+    if incluir_pendientes:
+        prov = getattr(current_user, "proveedor_operado", None)
+        is_owner = prov is not None and getattr(prov, "id", None) == proveedor_id
+        if is_owner or _has_cuentas_admin_permission(current_user, AccionCLAD.LISTAR):
+            allow_pending = True
+    return cuenta_repository.get_by_proveedor_id(
+        db, proveedor_id, incluir_pendientes=allow_pending
+    )
 
 
 @router.get(
@@ -84,7 +104,9 @@ def get_by_id(
         raise BussinesException(
             detail="Cuenta no encontrada", status_code=status.HTTP_404_NOT_FOUND
         )
-    if cuenta.usuario_id != current_user.id:
+    if cuenta.usuario_id != current_user.id and not _has_cuentas_admin_permission(
+        current_user, AccionCLAD.LISTAR
+    ):
         raise BussinesException(
             detail="No autorizado para ver esta cuenta",
             status_code=status.HTTP_403_FORBIDDEN,
@@ -227,10 +249,21 @@ def deactivate(
         raise BussinesException(
             detail="Cuenta no encontrada", status_code=status.HTTP_404_NOT_FOUND
         )
-    if cuenta.usuario_id != current_user.id:
+    is_admin = cuenta.usuario_id != current_user.id and _has_cuentas_admin_permission(
+        current_user, AccionCLAD.ACTUALIZAR
+    )
+    if cuenta.usuario_id != current_user.id and not is_admin:
         raise BussinesException(
             detail="No autorizado para desactivar esta cuenta",
             status_code=status.HTTP_403_FORBIDDEN,
+        )
+    if is_admin:
+        record_audit_log(
+            db,
+            usuario_id=current_user.id,
+            accion="ADMIN_DESACTIVAR_CUENTA_BANCARIA",
+            tabla_afectada="cuentas",
+            registro_id=cuenta.id,
         )
     cuenta_repository.deactivate(db, cuenta)
 
@@ -249,7 +282,10 @@ def update(
     cuenta = cuenta_repository.get_by_id(db, cuenta_id)
     if not cuenta:
         raise BussinesException(detail="Cuenta no encontrada", status_code=status.HTTP_404_NOT_FOUND)
-    if cuenta.usuario_id != current_user.id:
+    is_admin = cuenta.usuario_id != current_user.id and _has_cuentas_admin_permission(
+        current_user, AccionCLAD.ACTUALIZAR
+    )
+    if cuenta.usuario_id != current_user.id and not is_admin:
         raise BussinesException(detail="No autorizado para editar esta cuenta", status_code=status.HTTP_403_FORBIDDEN)
     # PENDIENTE_VERIFICACION incluye a ACTIVO en el candado, no solo a este
     # último: esa cuenta ya tiene un certificado bancario adjunto
@@ -275,4 +311,12 @@ def update(
     cuenta.nombre_titular = data.nombre_titular
     cuenta.ci_ruc = data.ci_ruc
     cuenta.email = data.email
+    if is_admin:
+        record_audit_log(
+            db,
+            usuario_id=current_user.id,
+            accion="ADMIN_EDITAR_CUENTA_BANCARIA",
+            tabla_afectada="cuentas",
+            registro_id=cuenta.id,
+        )
     return cuenta_repository.save(db, cuenta)

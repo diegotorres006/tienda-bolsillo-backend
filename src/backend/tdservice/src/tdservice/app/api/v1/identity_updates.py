@@ -27,6 +27,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     Response,
     UploadFile,
     status,
@@ -536,14 +537,26 @@ def admin_download_document(
 def admin_approve_solicitud(
     solicitud_id: int,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: Session = Depends(get_db),
     identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
     admin: Usuario = Depends(require_permission("mesa_ayuda", AccionCLAD.ACTUALIZAR)),
 ):
+    from tdservice.app.utils.audit_log import record_audit_log
     try:
-        return identity_update_service.approve_solicitud(
+        res = identity_update_service.approve_solicitud(
             db, solicitud_id, admin.id, background_tasks
         )
+        record_audit_log(
+            db,
+            usuario_id=admin.id,
+            accion="ADMIN_APROBAR_SOLICITUD_IDENTIDAD",
+            tabla_afectada="solicitudes_actualizacion_identidad",
+            registro_id=solicitud_id,
+            request=request,
+        )
+        db.commit()
+        return res
     except (SolicitudNotFoundError, InvalidSolicitudStateError) as exc:
         code = 404 if isinstance(exc, SolicitudNotFoundError) else 409
         raise HTTPException(status_code=code, detail=exc.message)
@@ -565,14 +578,26 @@ def admin_reject_solicitud(
     solicitud_id: int,
     body: RechazarSolicitudRequest,
     background_tasks: BackgroundTasks,
+    request: Request,
     db: Session = Depends(get_db),
     identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
     admin: Usuario = Depends(require_permission("mesa_ayuda", AccionCLAD.ACTUALIZAR)),
 ):
+    from tdservice.app.utils.audit_log import record_audit_log
     try:
-        return identity_update_service.reject_solicitud(
+        res = identity_update_service.reject_solicitud(
             db, solicitud_id, admin.id, body.motivo_rechazo, background_tasks
         )
+        record_audit_log(
+            db,
+            usuario_id=admin.id,
+            accion="ADMIN_RECHAZAR_SOLICITUD_IDENTIDAD",
+            tabla_afectada="solicitudes_actualizacion_identidad",
+            registro_id=solicitud_id,
+            request=request,
+        )
+        db.commit()
+        return res
     except (SolicitudNotFoundError, InvalidSolicitudStateError) as exc:
         code = 404 if isinstance(exc, SolicitudNotFoundError) else 409
         raise HTTPException(status_code=code, detail=exc.message)

@@ -699,5 +699,36 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
             raise SMTPEmailError(f"Error en la solicitud HTTP: {e!s}")
 
 
+    def send_plain_email(
+        self,
+        to_email: str,
+        subject: str,
+        text_body: str,
+        html_body: str | None = None,
+    ) -> bool:
+        """Envía un correo simple a través del proveedor configurado (SMTP2GO o Gmail)."""
+        resolved_html = html_body or f"<pre style='font-family:Arial,sans-serif;white-space:pre-wrap'>{text_body}</pre>"
+        provider = (email_config.email_provider or "smtp2go").lower()
+        if provider == "gmail_smtp":
+            return self._send_gmail_smtp(
+                to_email=to_email,
+                subject=subject,
+                html_body=resolved_html,
+                text_body=text_body,
+                inline_logo=False,
+            )
+        from_email = self._require_str(self.from_email, "SMTP_EMAIL_FROM")
+        from_name = self._require_str(self.from_name, "SMTP_EMAIL_FROM_NAME")
+        return self._send_email_request(
+            {
+                "sender": f"{from_name} <{from_email}>",
+                "to": [to_email],
+                "subject": subject,
+                "html_body": resolved_html,
+                "text_body": text_body,
+            }
+        )
+
+
 def get_email_service() -> IEmailService:
     return EmailService()

@@ -7,7 +7,8 @@ ADMIN_SEGURIDAD. AUDITOR_SEGURIDAD tiene acceso de solo lectura (LISTAR).
 """
 
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
+from tdservice.app.utils.audit_log import record_audit_log
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -38,11 +39,22 @@ router = APIRouter(
 )
 def crear_usuario_interno(
     data: AdminUsuarioCreateRequest,
+    request: Request,
     db: Session = Depends(get_db),
-    _: object = Depends(require_permission("usuarios_internos", AccionCLAD.CREAR)),
+    admin: object = Depends(require_permission("usuarios_internos", AccionCLAD.CREAR)),
     admin_usuario_service: IAdminUsuarioService = Depends(get_admin_usuario_service),
 ):
-    return admin_usuario_service.crear(db, data)
+    res = admin_usuario_service.crear(db, data)
+    record_audit_log(
+        db,
+        usuario_id=getattr(admin, "id", None),
+        accion="ADMIN_CREAR_USUARIO_INTERNO",
+        tabla_afectada="usuarios",
+        registro_id=getattr(res, "id", None),
+        request=request,
+    )
+    db.commit()
+    return res
 
 
 @router.get(
@@ -69,11 +81,22 @@ def listar_usuarios_internos(
 def actualizar_roles(
     usuario_id: int,
     data: AdminUsuarioRolesUpdateRequest,
+    request: Request,
     db: Session = Depends(get_db),
-    _: object = Depends(require_permission("usuarios_internos", AccionCLAD.ACTUALIZAR)),
+    admin: object = Depends(require_permission("usuarios_internos", AccionCLAD.ACTUALIZAR)),
     admin_usuario_service: IAdminUsuarioService = Depends(get_admin_usuario_service),
 ):
-    return admin_usuario_service.actualizar_roles(db, usuario_id, data)
+    res = admin_usuario_service.actualizar_roles(db, usuario_id, data)
+    record_audit_log(
+        db,
+        usuario_id=getattr(admin, "id", None),
+        accion="ADMIN_ACTUALIZAR_ROLES",
+        tabla_afectada="usuarios_roles",
+        registro_id=usuario_id,
+        request=request,
+    )
+    db.commit()
+    return res
 
 
 @router.post(
@@ -83,11 +106,22 @@ def actualizar_roles(
 )
 def deshabilitar_usuario_interno(
     usuario_id: int,
+    request: Request,
     db: Session = Depends(get_db),
-    _: object = Depends(require_permission("usuarios_internos", AccionCLAD.DESHABILITAR)),
+    admin: object = Depends(require_permission("usuarios_internos", AccionCLAD.DESHABILITAR)),
     admin_usuario_service: IAdminUsuarioService = Depends(get_admin_usuario_service),
 ):
-    return admin_usuario_service.deshabilitar(db, usuario_id)
+    res = admin_usuario_service.deshabilitar(db, usuario_id)
+    record_audit_log(
+        db,
+        usuario_id=getattr(admin, "id", None),
+        accion="ADMIN_DESHABILITAR_USUARIO",
+        tabla_afectada="usuarios",
+        registro_id=usuario_id,
+        request=request,
+    )
+    db.commit()
+    return res
 
 
 @router.post(
@@ -97,8 +131,19 @@ def deshabilitar_usuario_interno(
 )
 def habilitar_usuario_interno(
     usuario_id: int,
+    request: Request,
     db: Session = Depends(get_db),
-    _: object = Depends(require_permission("usuarios_internos", AccionCLAD.ACTUALIZAR)),
+    admin: object = Depends(require_permission("usuarios_internos", AccionCLAD.ACTUALIZAR)),
     admin_usuario_service: IAdminUsuarioService = Depends(get_admin_usuario_service),
 ):
-    return admin_usuario_service.habilitar(db, usuario_id)
+    res = admin_usuario_service.habilitar(db, usuario_id)
+    record_audit_log(
+        db,
+        usuario_id=getattr(admin, "id", None),
+        accion="ADMIN_HABILITAR_USUARIO",
+        tabla_afectada="usuarios",
+        registro_id=usuario_id,
+        request=request,
+    )
+    db.commit()
+    return res

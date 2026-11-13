@@ -79,7 +79,11 @@ from tdservice.app.utils.files import (
 )
 from tdservice.app.utils.identification import get_natural_person_ruc_variant, validate
 from tdservice.app.utils.imagen_policy import campos_imagen
-from tdservice.app.utils.location_validation import validate_cuenca_coverage
+from tdservice.app.utils.email_validation import should_check_deliverability
+from tdservice.app.utils.location_validation import (
+    validate_cuenca_coverage,
+    validate_ecuador_geography,
+)
 from tdservice.app.utils.launch_bonus import record_local_activation
 from tdservice.app.utils.password import hash_password
 from tdservice.app.utils.proveedor_documents import required_documents_for_provider
@@ -233,7 +237,13 @@ class SignupService(ISignupService):
             f"No se pudo generar un código de local único después de {max_attempts} intentos"
         )
     
-    def _create_cuentas(self, db: Session, usuario_id: int, cuentas_data: list) -> list[Cuenta]:
+    def _create_cuentas(
+        self,
+        db: Session,
+        usuario_id: int,
+        cuentas_data: list,
+        estado: EstadoCuentaEnum = EstadoCuentaEnum.ACTIVO,
+    ) -> list[Cuenta]:
         """
         Crea y persiste los registros Cuenta dentro de la transacción activa.
         Valida que el banco exista y que el número de cuenta sea único.
@@ -264,7 +274,7 @@ class SignupService(ISignupService):
                 nombre_titular=cuenta_data.nombre_titular,
                 ci_ruc=cuenta_data.ci_ruc,
                 email=cuenta_data.email,
-                estado=EstadoCuentaEnum.ACTIVO,
+                estado=estado,
             )
             db.add(cuenta)
             created.append(cuenta)
@@ -676,7 +686,10 @@ class SignupService(ISignupService):
                 )
 
             try:
-                valid = validate_email(signup_data.usuario.email, check_deliverability=True)
+                valid = validate_email(
+                    signup_data.usuario.email,
+                    check_deliverability=should_check_deliverability(),
+                )
                 signup_data.usuario.email = valid.email
             except EmailNotValidError as e:
                 raise HTTPException(status_code=400, detail=f"Email inválido: {e!s}")
@@ -839,6 +852,23 @@ class SignupService(ISignupService):
             db.add(proveedor)
             db.flush()  # Obtener el id del proveedor sin commitear
 
+            # Crear cuentas bancarias primero para vincularlas a la solicitud inicial
+            # (en PENDIENTE_VERIFICACION hasta que CPanel apruebe la incorporación).
+            initial_account_state = (
+                EstadoCuentaEnum.PENDIENTE_VERIFICACION
+                if signup_data.cedula
+                else EstadoCuentaEnum.ACTIVO
+            )
+            if len(signup_data.cuentas) > 1:
+                cert_count = len(documentos.get(TipoDocumentoEnum.CERT_BANCARIO, []))
+                if cert_count < len(signup_data.cuentas):
+                    raise MissingRequiredDocumentsError(
+                        f"Debes adjuntar un certificado bancario por cada cuenta registrada ({len(signup_data.cuentas)} requeridos)."
+                    )
+            cuentas_creadas = self._create_cuentas(
+                db, usuario.id, signup_data.cuentas, estado=initial_account_state
+            )
+
             # Solo se crea la solicitud de identidad cuando llega cedula --
             # sin identificación no hay nada que un admin pueda revisar
             # todavía (mismo criterio que register_customer, línea ~448).
@@ -846,9 +876,22 @@ class SignupService(ISignupService):
             if signup_data.cedula:
                 solicitud_registro = SolicitudActualizacionIdentidad(
                     proveedor_id=proveedor.id,
+                    cuenta_id=cuentas_creadas[0].id if cuentas_creadas else None,
                     pre_ruc=signup_data.ruc,
                     pre_numero_identificacion=signup_data.cedula,
                     pre_tipo_persona=signup_data.tipo_persona,
+                    pre_razon_social=signup_data.razon_social,
+                    pre_fecha_constitucion=signup_data.fecha_inicio_actividad_comercial,
+                    pre_primer_nombre_representante=signup_data.primer_nombre_representante,
+                    pre_segundo_nombre_representante=signup_data.segundo_nombre_representante,
+                    pre_apellido_paterno_representante=signup_data.apellido_paterno_representante,
+                    pre_apellido_materno_representante=signup_data.apellido_materno_representante,
+                    pre_fecha_nacimiento_representante=signup_data.fecha_nacimiento_representante,
+                    pre_sexo_representante=(
+                        signup_data.sexo_representante.value
+                        if signup_data.sexo_representante
+                        else None
+                    ),
                     estado=EstadoSolicitudActualizacionEnum.PENDIENTE,
                     es_registro_inicial=True,
                 )
@@ -860,10 +903,16 @@ class SignupService(ISignupService):
                 for orden, archivo in enumerate(archivos or [], start=1):
                     file_content, mime_type = read_document_file_bytes(archivo)
                     filename = archivo.filename or f"{tipo_doc.value}_{orden}"
+                    linked_cuenta_id = None
+                    if tipo_doc == TipoDocumentoEnum.CERT_BANCARIO and cuentas_creadas:
+                        linked_cuenta_id = cuentas_creadas[
+                            min(orden - 1, len(cuentas_creadas) - 1)
+                        ].id
 
                     documento = Documento(
                         proveedor_id=proveedor.id,
                         solicitud_actualizacion_id=solicitud_registro.id,
+                        cuenta_id=linked_cuenta_id,
                         tipo_documento=tipo_doc,
                         nombre_archivo=filename,
                         contenido_pdf=file_content,
@@ -878,6 +927,12 @@ class SignupService(ISignupService):
                 # (referencia incluida), tal como se piden hoy.
                 for local_data in signup_data.locales:
                     for dir_data in local_data.direcciones:
+                        resolved_prov = self._resolve_provincia_id(db, dir_data)
+                        validate_ecuador_geography(
+                            float(dir_data.latitud),
+                            float(dir_data.longitud),
+                            resolved_prov,
+                        )
                         validate_cuenca_coverage(
                             db,
                             float(dir_data.latitud),
@@ -901,6 +956,7 @@ class SignupService(ISignupService):
 
                     for telefono_data in local_data.telefonos:
                         telefono = Telefono(
+                            proveedor_id=proveedor.id,
                             local_proveedor_id=local_proveedor.id,
                             tipo_telefono=telefono_data.tipo_telefono,
                             numero=telefono_data.numero,
@@ -997,8 +1053,7 @@ class SignupService(ISignupService):
                 signup_data.categoria_ids,
             )
 
-            # Crear cuentas bancarias (mínimo 1 requerida para proveedor)
-            cuentas_creadas = self._create_cuentas(db, usuario.id, signup_data.cuentas)
+            # cuentas_creadas ya fueron persistidas en el paso previo de identidad/banca
 
             db.commit()
             
