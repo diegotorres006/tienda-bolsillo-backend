@@ -1,0 +1,210 @@
+{
+  "mode": "ensayo",
+  "database": "tb_ensayo_20261113",
+  "connection": "127.0.0.1:5432",
+  "migrations": [
+    {
+      "file": "102_reclamos_solicitud_por_proveedor.sql",
+      "sha256": "aa1cb740cac27d1570bf4dc28c546c1c9f671bf864379737e005b4b068ca9611",
+      "status": "OK"
+    },
+    {
+      "file": "103_dispositivos_e_identidad.sql",
+      "sha256": "125037bb5ad0126423e464fa4253f88a4e95367b8366b9dda3be1f84a95eaec2",
+      "status": "OK"
+    },
+    {
+      "file": "104_ajuste_tiempos_descubrimiento.sql",
+      "sha256": "6646ed1bb553208ecb154937506c97d8222fd64f4e89659e2e2e056eaabc9a2b",
+      "status": "OK"
+    },
+    {
+      "file": "105_device_id_en_refresh_tokens.sql",
+      "sha256": "06ea6d8cf8aaa7c04938afe1d7060eb01aba2af19c27b934001a3dcd5d1461d3",
+      "status": "OK"
+    },
+    {
+      "file": "106_indices_unicos_concurrencia_pedidos.sql",
+      "sha256": "efc201f767462fe8657f7859cc884a557925a325045411584f939ced788bdd3d",
+      "status": "OK"
+    },
+    {
+      "file": "107_tope_dispositivos_parametrizable.sql",
+      "sha256": "79f7e56690d6e59f3ab91c1a3466976c85cd32c0bbcfa2784f070f0411dba62b",
+      "status": "OK"
+    },
+    {
+      "file": "108_trazabilidad_entrega_notificaciones.sql",
+      "sha256": "324ae4d6b758d4ec0df9a25d9c7e58f55474faa234bc686786ff784f0d217693",
+      "status": "OK"
+    },
+    {
+      "file": "109_hash_codigo_password_reset.sql",
+      "sha256": "806ce39f34b688e04bce353e30fab40eefa0ef6a345d0689df0aedf8ef3ba76f",
+      "status": "OK"
+    },
+    {
+      "file": "110_cifrar_numero_cuenta.sql",
+      "sha256": "786f103842ef8829f182a6bc50fbc3cbdd21c122e64ecd3b540837e243d1ace8",
+      "status": "OK"
+    },
+    {
+      "file": "111_cifrar_titular_y_ci_ruc_cuenta.sql",
+      "sha256": "4fee0806c34f9e7f56106e988dae0013fac608ba0744f10b206ce8322f571754",
+      "status": "OK"
+    },
+    {
+      "file": "112_reportes_y_bloqueos_usuario.sql",
+      "sha256": "81b021f977a6569eaa12d9a37643eb91e1a3a023aaaf43b77e446a0c2965a6dc",
+      "status": "OK"
+    },
+    {
+      "file": "112_unique_cedula_proveedores.sql",
+      "sha256": "5c2c8bb9be58d5a8e98f7f15f987f67fd9d8679838b2c9625300013f1814e674",
+      "status": "OK"
+    },
+    {
+      "file": "113_reportes_usuario_transaccion_y_origen.sql",
+      "sha256": "7d5a8775d03e986b22c6350a953b6873d0c9cdea6d6f3fd68653dfb1d102f9b6",
+      "status": "OK"
+    },
+    {
+      "file": "114_bono_lanzamiento_45_dias.sql",
+      "sha256": "4c1c3c740bf128363bab9c9e685cbcc5ed10d215952894cbb7da9140f19476ea",
+      "status": "OK"
+    },
+    {
+      "file": "115_suscripciones_por_local.sql",
+      "sha256": "252868cd2351c8b53bb2c1e8661e84527b2562eb2727c4a20a814c6f78dc3f83",
+      "status": "OK"
+    },
+    {
+      "file": "116_business_email_verification.sql",
+      "sha256": "a1a80a4ada054bd507d81e76950652022253c9c328152ab31d0997e6f1613c18",
+      "status": "OK"
+    },
+    {
+      "file": "117_password_resets_timestamptz.sql",
+      "sha256": "0438ccced042b8173c2e1f95827e518bc1cf04af1cca3533f17eebedcf0cead3",
+      "status": "OK"
+    },
+    {
+      "file": "118_roles_marketing_contabilidad.sql",
+      "sha256": "fd9f7a256f442ef6c13f7a55ede959d49e9fd7500e21a07fde955a2c384203e6",
+      "status": "OK"
+    },
+    {
+      "file": "119_contacto_crm_auditoria_y_categorias.sql",
+      "sha256": "295b54e8744d5f92b470ef13c1e3f39be908b6edf8ecac855bee682fb7e27fe7",
+      "status": "OK"
+    }
+  ],
+  "identity": {
+    "database": "tb_ensayo_20261113",
+    "server": "172.19.0.2/32",
+    "port": 5432
+  },
+  "bank_rows_before": 4,
+  "before_counts": {
+    "usuarios": 31,
+    "clientes": 23,
+    "proveedores": 7,
+    "locales_proveedor": 7,
+    "cuentas": 4,
+    "transferencias": 25,
+    "documentos": 29,
+    "solicitudes_actualizacion_identidad": 24,
+    "suscripciones": 7,
+    "historial_pagos": 0,
+    "password_resets": 0
+  },
+  "bank_conversion": {
+    "migrated": 4,
+    "skipped_already_encrypted": 0
+  },
+  "bank_roundtrip_verified": 4,
+  "after_counts": {
+    "usuarios": 31,
+    "clientes": 23,
+    "proveedores": 7,
+    "locales_proveedor": 7,
+    "cuentas": 4,
+    "transferencias": 25,
+    "documentos": 29,
+    "solicitudes_actualizacion_identidad": 24,
+    "suscripciones": 7,
+    "historial_pagos": 0,
+    "password_resets": 0
+  },
+  "model_column_selects": {
+    "bancos": "OK",
+    "banners_publicidad": "OK",
+    "business_email_verifications": "OK",
+    "cadena_escalamiento": "OK",
+    "calificaciones": "OK",
+    "calificaciones_app": "OK",
+    "sectores": "OK",
+    "categorias": "OK",
+    "proveedor_categoria": "OK",
+    "solicitud_categoria": "OK",
+    "clientes": "OK",
+    "clientes_direcciones": "OK",
+    "transferencias": "OK",
+    "cuentas": "OK",
+    "cuenta_dispositivo": "OK",
+    "provincias": "OK",
+    "cantones": "OK",
+    "parroquias": "OK",
+    "direcciones": "OK",
+    "dispositivos": "OK",
+    "dispositivos_usuario": "OK",
+    "documentos": "OK",
+    "entregas": "OK",
+    "proveedores_favoritos": "OK",
+    "imagenes": "OK",
+    "imagenes_oferta": "OK",
+    "imagenes_solicitudes": "OK",
+    "imagenes_transferencias_bancarias": "OK",
+    "invitaciones_local": "OK",
+    "llamadas": "OK",
+    "bloqueos_usuario": "OK",
+    "reportes_usuario": "OK",
+    "notas_internas_solicitud": "OK",
+    "notificaciones": "OK",
+    "notificacion_delivery_trace": "OK",
+    "ofertas": "OK",
+    "detalles_oferta": "OK",
+    "parametros_sistema": "OK",
+    "proformas_oferta": "OK",
+    "proveedores": "OK",
+    "locales_proveedor": "OK",
+    "reclamos_solicitud": "OK",
+    "recordatorios_entrega": "OK",
+    "refresh_tokens": "OK",
+    "solicitudes": "OK",
+    "solicitudes_actualizacion_identidad": "OK",
+    "solicitudes_descartadas": "OK",
+    "solicitudes_proveedores_avisados": "OK",
+    "planes": "OK",
+    "suscripciones": "OK",
+    "historial_pagos": "OK",
+    "telefonos": "OK",
+    "transacciones": "OK",
+    "traspasos_solicitud": "OK",
+    "usuarios": "OK",
+    "usuarios_roles": "OK",
+    "conversaciones": "OK",
+    "mensajes": "OK",
+    "email_pre_verification": "OK",
+    "password_resets": "OK"
+  },
+  "free_trial_days": 45,
+  "subscriptions_without_local": 0,
+  "bonus_records": 7,
+  "table_count": 67,
+  "orm_read_checks": {
+    "users": "OK",
+    "bank_accounts": "OK",
+    "subscriptions": "OK"
+  }
+}
