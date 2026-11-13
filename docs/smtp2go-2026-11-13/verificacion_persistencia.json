@@ -1,0 +1,11 @@
+{
+  "database": "mi_app_db",
+  "server": "100.96.1.2",
+  "account_found": true,
+  "user_state": "PENDIENTE",
+  "email_verified": true,
+  "provider_found": true,
+  "provider_state": "PENDIENTE",
+  "local_count": 1,
+  "subscription_count": 1
+}
