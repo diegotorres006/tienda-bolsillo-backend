@@ -1,0 +1,41 @@
+[
+  {
+    "path": "/api/bancos/",
+    "status": 200,
+    "cors": "http://localhost:3000",
+    "items": 401
+  },
+  {
+    "path": "/api/categorias",
+    "status": 200,
+    "cors": "http://localhost:3000",
+    "items": 4
+  },
+  {
+    "path": "/api/ubicaciones/provincias",
+    "status": 200,
+    "cors": "http://localhost:3000",
+    "items": 24
+  },
+  {
+    "path": "/api/auth/login",
+    "status": 404,
+    "case": "cuenta inexistente: rechazo controlado, sin error de columna"
+  },
+  {
+    "path": "/api/auth/business-email/request",
+    "schema": "presente; no se envió correo"
+  },
+  {
+    "path": "/api/auth/business-email/status",
+    "schema": "presente; no se envió correo"
+  },
+  {
+    "path": "/api/auth/business-email/verify",
+    "schema": "presente; no se envió correo"
+  },
+  {
+    "path": "/api/auth/business-register",
+    "schema": "presente; no se envió correo"
+  }
+]

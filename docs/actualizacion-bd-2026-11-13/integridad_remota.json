@@ -1,0 +1,19 @@
+{
+  "foreign_keys_checked": 139,
+  "orphans": [],
+  "not_validated": 0,
+  "bank_fields": [
+    {
+      "column_name": "ci_ruc_encrypted"
+    },
+    {
+      "column_name": "nombre_titular_encrypted"
+    },
+    {
+      "column_name": "numero_cuenta_encrypted"
+    },
+    {
+      "column_name": "numero_cuenta_hash"
+    }
+  ]
+}
