@@ -158,7 +158,7 @@ class EmailService(IEmailService):
         Raises:
             SMTPEmailError: Si ocurre un error al enviar el correo electrónico.
         """
-        logger.info(f"Enviando email de verificación a {email} con código {code}")
+        logger.info("Solicitando envío de correo de verificación")
         try:
             subject = "Tienda Bolsillo VERIFICA TU CUENTA"
             html_body = self._build_verification_email_body(

@@ -376,7 +376,7 @@ class QaRemediationFixesTests(unittest.TestCase):
                     "numero_cuenta": "2200123456",
                     "tipo_cuenta": "AHORROS",
                     "nombre_titular": "Titular Editado",
-                    "ci_ruc": "0102030405",
+                    "ci_ruc": "0102030400",
                     "email": "editado@example.com",
                 },
             )

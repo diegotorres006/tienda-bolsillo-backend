@@ -15,7 +15,7 @@ class CuentaRequestValidationTests(unittest.TestCase):
         self.payload = {
             'banco_id': 1, 'numero_cuenta': '261109000099',
             'tipo_cuenta': 'AHORROS', 'nombre_titular': 'QA Cliente',
-            'ci_ruc': 'QA261109C001', 'email': 'qa@example.com',
+            'ci_ruc': '0102905007', 'email': 'qa@example.com',
         }
         app = FastAPI()
         app.include_router(cuentas.router, prefix='/api')

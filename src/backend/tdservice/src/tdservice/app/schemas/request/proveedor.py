@@ -1,4 +1,6 @@
 from datetime import date
+import json
+import re
 from tdservice.app.utils.activity_date import validate_activity_date
 from decimal import Decimal
 
@@ -60,10 +62,48 @@ class LocalProveedorCreateSchema(BaseModel):
     """Schema para crear un local de proveedor."""
 
     tipo_local: TipoLocalEnum
-    nombre_local: str | None = Field(None, max_length=100)
+    nombre_local: str = Field(..., min_length=1, max_length=100)
     telefonos: list[TelefonoCreateSchema] = Field(..., min_length=1)
     direcciones: list[DireccionCreateSchema] = Field(..., min_length=1)
     activo_recibir_solicitudes: bool = True
+
+
+    @field_validator("nombre_local", mode="before")
+    @classmethod
+    def trim_local_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_hours(self):
+        for address in self.direcciones:
+            try:
+                details = json.loads(address.detalles or "{}")
+            except (ValueError, TypeError):
+                continue
+            metadata = details.get("TiendaBolsillo") if isinstance(details, dict) else None
+            if not isinstance(metadata, dict) or "horarios" not in metadata:
+                continue
+            hours = metadata["horarios"]
+            if not isinstance(hours, dict) or not hours:
+                raise ValueError("El horario del local no es válido.")
+            opened = False
+            for group, day in hours.items():
+                if group not in {"week", "saturday", "sunday", "holiday"} or not isinstance(day, dict):
+                    raise ValueError("El grupo de días no es válido.")
+                if not isinstance(day.get("closed"), bool):
+                    raise ValueError("Indica si el grupo de días está cerrado.")
+                if day["closed"]:
+                    continue
+                start, end = day.get("open"), day.get("close")
+                if (not isinstance(start, str) or not isinstance(end, str)
+                        or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start)
+                        or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", end)
+                        or start >= end):
+                    raise ValueError("La apertura debe ser anterior al cierre, entre 00:00 y 23:59.")
+                opened = True
+            if not opened:
+                raise ValueError("Abre al menos un grupo de días.")
+        return self
 
 
 class ProveedorSignupRequest(BaseModel):
@@ -126,6 +166,28 @@ class ProveedorSignupRequest(BaseModel):
     locales: list[LocalProveedorCreateSchema] = Field(default_factory=list)
 
     cuentas: list[CuentaCreateRequest] = Field(default_factory=list)
+
+    @field_validator("nombre_comercial", mode="before")
+    @classmethod
+    def trim_business_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_local_structure(self):
+        if self.locales:
+            matrices = sum(local.tipo_local == TipoLocalEnum.MATRIZ for local in self.locales)
+            if matrices != 1:
+                raise ValueError("Registra exactamente una matriz para el negocio.")
+            seen = set()
+            for local in self.locales:
+                identity = (local.nombre_local.casefold(), tuple(
+                    (a.provincia_id, a.canton_id, a.parroquia_id, a.latitud, a.longitud)
+                    for a in local.direcciones
+                ))
+                if identity in seen:
+                    raise ValueError("No repitas el mismo local en el registro.")
+                seen.add(identity)
+        return self
 
     @model_validator(mode="after")
     def validate_activity_date(self) -> "ProveedorSignupRequest":
