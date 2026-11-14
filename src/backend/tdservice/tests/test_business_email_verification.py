@@ -87,7 +87,7 @@ def _build_signup_payload(
                 "numero_cuenta": "2200123456",
                 "tipo_cuenta": "AHORROS",
                 "nombre_titular": "Juan Perez",
-                "ci_ruc": "0102030405",
+                "ci_ruc": "0102030400",
                 "email": email,
             }
         ],
@@ -588,17 +588,13 @@ class BusinessEmailPostgresConcurrencyTests(unittest.TestCase):
                 "options": f"-c search_path={cls.schema} -c timezone=America/Guayaquil"
             },
         )
-        migration_path = (
-            Path(__file__).resolve().parents[4]
-            / "database/migrations/116_business_email_verification.sql"
-        )
         with cls.engine.begin() as conn:
             conn.execute(
                 text(
                     "CREATE TABLE usuarios (id SERIAL PRIMARY KEY, email VARCHAR(100) UNIQUE NOT NULL)"
                 )
             )
-            conn.exec_driver_sql(migration_path.read_text(encoding="utf-8"))
+            BusinessEmailVerification.__table__.create(conn)
         cls.SessionLocal = sessionmaker(
             bind=cls.engine, autocommit=False, autoflush=False
         )

@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 
 
+@unittest.skipIf(os.name == "nt", "Bootstrap POSIX: ejecutar en Linux/WSL/CI")
 class LocalDatabaseBootstrapTests(unittest.TestCase):
     def run_bootstrap(self, fail_migration=''):
         with tempfile.TemporaryDirectory(prefix='tienda-bootstrap-probe-') as directory:

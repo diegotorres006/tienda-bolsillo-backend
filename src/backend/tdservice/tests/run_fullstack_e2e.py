@@ -20,7 +20,7 @@ from tdservice.app.utils.identification import validate as validate_ec_id
 
 BACKEND_TDSERVICE_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_TDSERVICE_DIR.parents[2]
-FRONTEND_DIR = REPO_ROOT.parent / "tiendabolsillo-frontend"
+FRONTEND_DIR = Path(os.getenv("E2E_FRONTEND_DIR", REPO_ROOT.parent / "frontend"))
 
 _HEX_CODE_RE = re.compile(r"\b([0-9a-f]{6})\b", re.IGNORECASE)
 

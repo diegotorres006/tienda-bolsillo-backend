@@ -38,6 +38,7 @@ def get_by_usuario_id(db: Session, usuario_id: int) -> list[Cuenta]:
         db.query(Cuenta)
         .options(selectinload(Cuenta.banco))
         .filter(Cuenta.usuario_id == usuario_id, Cuenta.estado == EstadoCuentaEnum.ACTIVO)
+        .order_by(Cuenta.id)
         .all()
     )
 
@@ -53,6 +54,7 @@ def get_by_usuario_id_todos_estados(db: Session, usuario_id: int) -> list[Cuenta
         db.query(Cuenta)
         .options(selectinload(Cuenta.banco))
         .filter(Cuenta.usuario_id == usuario_id, Cuenta.estado != EstadoCuentaEnum.INACTIVO)
+        .order_by(Cuenta.id)
         .all()
     )
 
