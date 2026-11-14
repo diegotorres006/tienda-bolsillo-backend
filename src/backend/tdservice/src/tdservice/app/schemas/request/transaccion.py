@@ -1,8 +1,10 @@
 from datetime import datetime
+import re
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from tdservice.app.models.enums import MotivoAnulacionEnum, TipoCuentaEnum
+from tdservice.app.utils.identification import validate as validate_identification
 from tdservice.app.utils.imagen_policy import (
     COMPROBANTE,
     validar_imagen_base64_opcional,
@@ -18,6 +20,34 @@ class CuentaCreateRequest(BaseModel):
     nombre_titular: str = Field(..., max_length=150, description="Nombre completo del titular de la cuenta")
     ci_ruc: str = Field(..., max_length=13, description="CI o RUC del titular")
     email: str | None = Field(None, max_length=100, description="Email de notificación")
+
+
+    @field_validator("numero_cuenta")
+    @classmethod
+    def validate_account_number(cls, value: str) -> str:
+        if not re.fullmatch(r"[0-9]{1,30}", value) or not any(c != "0" for c in value):
+            raise ValueError("La cuenta debe tener entre 1 y 30 dígitos y ser distinta de cero.")
+        return value
+
+    @field_validator("nombre_titular", mode="before")
+    @classmethod
+    def validate_holder_name(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("El nombre del titular es obligatorio.")
+        return value
+
+    @field_validator("ci_ruc")
+    @classmethod
+    def validate_holder_identification(cls, value: str) -> str:
+        if re.fullmatch(r"[0-9]{10}", value) and validate_identification(value):
+            return value
+        # Mismo contrato del frontend: para RUC se comprueba estructura, no existencia en SRI.
+        if (re.fullmatch(r"[0-9]{13}", value) and value != "9999999999999"
+                and not value.startswith("0000000000") and not value.endswith("000")):
+            return value
+        raise ValueError("Introduce una cédula válida de 10 dígitos o un RUC de 13 dígitos.")
 
 
 class TransferenciaCreateRequest(BaseModel):

@@ -72,6 +72,7 @@ from tdservice.app.schemas.response.usuario import (
     UsuarioProveedorSignupResponse,
 )
 from tdservice.app.services.interfaces.signup_service import ISignupService
+from tdservice.app.services.address_service import AddressService
 from tdservice.app.services.proveedor_categoria_service import ProveedorCategoriaService
 from tdservice.app.utils.files import (
     read_document_file_bytes,
@@ -925,9 +926,14 @@ class SignupService(ISignupService):
             if signup_data.locales:
                 # Registro atómico legado: locales con dirección completa
                 # (referencia incluida), tal como se piden hoy.
-                for local_data in signup_data.locales:
+                matriz_id = None
+                ordered_locals = sorted(signup_data.locales, key=lambda local: local.tipo_local != TipoLocalEnum.MATRIZ)
+                for local_data in ordered_locals:
                     for dir_data in local_data.direcciones:
                         resolved_prov = self._resolve_provincia_id(db, dir_data)
+                        AddressService()._validate_geographic_hierarchy(
+                            db, resolved_prov, dir_data.canton_id, dir_data.parroquia_id,
+                        )
                         validate_ecuador_geography(
                             float(dir_data.latitud),
                             float(dir_data.longitud),
@@ -946,6 +952,7 @@ class SignupService(ISignupService):
                     local_proveedor = LocalProveedor(
                         proveedor_id=proveedor.id,
                         tipo_local=local_data.tipo_local,
+                        matriz_id=matriz_id if local_data.tipo_local == TipoLocalEnum.SUCURSAL else None,
                         codigo_local=local_code,
                         nombre_local=local_data.nombre_local,
                         activo_recibir_solicitudes=local_data.activo_recibir_solicitudes,
@@ -953,6 +960,8 @@ class SignupService(ISignupService):
                     )
                     db.add(local_proveedor)
                     db.flush()
+                    if local_data.tipo_local == TipoLocalEnum.MATRIZ:
+                        matriz_id = local_proveedor.id
 
                     for telefono_data in local_data.telefonos:
                         telefono = Telefono(
@@ -1112,7 +1121,7 @@ class SignupService(ISignupService):
                 cuentas=[CuentaResponse.model_validate(c) for c in cuentas_creadas],
             )
             
-        except (EmailAlreadyExistsError, RUCAlreadyExistsError,
+        except (HTTPException, EmailAlreadyExistsError, RUCAlreadyExistsError,
                 ProviderCodeGenerationError, DataUsageNotAcceptedError, TermsNotAcceptedError,
                 InvalidIdentificationNumberError, IdentificationNumberAlreadyExistsError,
                 MissingRequiredDocumentsError, InvalidFileTypeError, FileTooLargeError,
