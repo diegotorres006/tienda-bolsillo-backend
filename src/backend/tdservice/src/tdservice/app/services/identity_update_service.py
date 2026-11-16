@@ -58,6 +58,7 @@ from tdservice.app.schemas.response.identity_update import (
     SolicitudActualizacionDetailSchema,
     SolicitudActualizacionSchema,
 )
+from tdservice.app.services.business_registration_email import send_business_registration_email
 from tdservice.app.services.identity_validation_provider import (
     ManualIdentityValidationProvider,
 )
@@ -1211,9 +1212,13 @@ class IdentityUpdateService(IIdentityUpdateService):
                     background_tasks=background_tasks,
                 ))
             elif background_tasks is not None and solicitud.proveedor_id:
-                # pre_ruc ausente == solicitud de solo-cuenta (ver
-                # submit_verificacion_cuenta): no trae identidad, así que el
-                # mensaje debe hablar de la cuenta bancaria, no del negocio.
+                # Las solicitudes solo bancarias tienen su propio aviso.
+                if solicitud.pre_ruc is not None:
+                    background_tasks.add_task(
+                        send_business_registration_email, solicitud.proveedor.usuario.email,
+                        "approved" if solicitud.es_registro_inicial else "update_approved",
+                        solicitud.id,
+                    )
                 event_bus.publish(NotificationDispatchEvent(
                     method="identity_solicitud_approved_to_provider_notify",
                     args=(
@@ -1306,6 +1311,12 @@ class IdentityUpdateService(IIdentityUpdateService):
                     background_tasks=background_tasks,
                 ))
             elif background_tasks is not None and solicitud.proveedor_id:
+                if solicitud.pre_ruc is not None:
+                    background_tasks.add_task(
+                        send_business_registration_email, solicitud.proveedor.usuario.email,
+                        "rejected", solicitud.id,
+                        details=(("Motivo del rechazo", motivo_rechazo_limpio),),
+                    )
                 event_bus.publish(NotificationDispatchEvent(
                     method="identity_solicitud_rejected_to_provider_notify",
                     args=(

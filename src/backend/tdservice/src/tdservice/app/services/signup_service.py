@@ -1119,6 +1119,7 @@ class SignupService(ISignupService):
                 usuario=UsuarioDetalleSchema.model_validate(usuario_dict),
                 proveedor=proveedor_schema,
                 cuentas=[CuentaResponse.model_validate(c) for c in cuentas_creadas],
+                solicitud_id=solicitud_registro.id if solicitud_registro is not None else None,
             )
             
         except (HTTPException, EmailAlreadyExistsError, RUCAlreadyExistsError,

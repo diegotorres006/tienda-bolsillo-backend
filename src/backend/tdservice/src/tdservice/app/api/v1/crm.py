@@ -23,6 +23,10 @@ from tdservice.app.models import (
 )
 from tdservice.app.models.enums import EstadoSolicitudActualizacionEnum, TipoPersonaEnum
 from tdservice.app.models.Suscripcion import HistorialPago, SuscripcionNegocio
+from tdservice.app.services.business_registration_email import (
+    correction_email_label,
+    send_business_registration_email,
+)
 from tdservice.app.services.identity_update_service import (
     IIdentityUpdateService,
     get_identity_update_service,
@@ -320,6 +324,7 @@ def revisar_campos_crm(
     solicitud_id: int,
     body: CrmReviewFieldsRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Usuario = Depends(require_permission("crm", AccionCLAD.ACTUALIZAR)),
 ):
@@ -426,6 +431,16 @@ def revisar_campos_crm(
         request=request,
     )
     db.commit()
+
+    if sol.proveedor:
+        background_tasks.add_task(
+            send_business_registration_email, sol.proveedor.usuario.email, "observed", solicitud_id,
+            details=tuple(
+                (correction_email_label(item["etiqueta"]), item["motivoObservacion"])
+                for item in updated_campos
+                if item["estado"] == "OBSERVADO"
+            ),
+        )
 
     target_uid = sol.proveedor.usuario_id if sol.proveedor else (sol.cliente.usuario_id if sol.cliente else None)
     if target_uid:
