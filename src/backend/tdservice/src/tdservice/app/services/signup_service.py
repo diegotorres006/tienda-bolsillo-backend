@@ -1,4 +1,5 @@
 import logging
+from tdservice.app.services.business_email_outbox import enqueue_business_email
 import secrets
 import string
 from datetime import datetime
@@ -1062,8 +1063,9 @@ class SignupService(ISignupService):
                 signup_data.categoria_ids,
             )
 
-            # cuentas_creadas ya fueron persistidas en el paso previo de identidad/banca
-
+            enqueue_business_email(db, usuario.id, usuario.email, 'account_created')
+            if solicitud_registro is not None:
+                enqueue_business_email(db, usuario.id, usuario.email, 'request_received', solicitud_registro.id)
             db.commit()
             
             # ✅ NO enviar email de verificación aquí - el usuario ya verificó su email en request_verification()

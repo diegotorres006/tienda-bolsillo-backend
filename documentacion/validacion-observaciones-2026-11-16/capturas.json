@@ -1,0 +1,15 @@
+{
+  "screenshots": [
+    "01-sesion-cerrada",
+    "02-observaciones-escritorio",
+    "03-observaciones-movil",
+    "04-reenvio-en-revision",
+    "05-recarga-conserva-historial",
+    "06-otra-cuenta-sin-datos-ajenos",
+    "07-crm-trazabilidad"
+  ],
+  "realFrontend": true,
+  "realApi": true,
+  "realPostgreSQL": true,
+  "mailProvider": "simulado local; sin envios externos"
+}

@@ -32,6 +32,12 @@ def _logo_bytes() -> bytes:
     return _LOGO_PATH.read_bytes()
 
 
+class DurableEmailError(Exception):
+    def __init__(self, outcome):
+        self.outcome = outcome
+        super().__init__(outcome)
+
+
 class EmailService(IEmailService):
     """
     Servicio para el envío de correos electrónicos mediante SMTP2GO.
@@ -61,6 +67,8 @@ class EmailService(IEmailService):
     def _require_str(self, value: str | None, field_name: str) -> str:
         """Garantiza que un valor de configuración esté presente y sea string."""
         if not value:
+            if getattr(self, "durable_delivery", False):
+                raise DurableEmailError("failed")
             raise SMTPEmailError(
                 f"Falta la configuración obligatoria: {field_name}. Verifica variables de entorno o config.json."
             )
@@ -568,6 +576,9 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
         api_url = self._require_str(self.api_url, "SMTP_EMAIL_API_URL")
         api_key = self._require_str(self.api_key, "SMTP_EMAIL_API_KEY")
         
+        if getattr(self, "durable_delivery", False):
+            return self._send_durable_request(payload)
+
         max_retries = 3
         timeout_seconds = 30  # Aumentado de 10 a 30 segundos
         
@@ -631,6 +642,31 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     continue
                 else:
                     raise SMTPEmailError(f"Error de conexión con SMTP2GO después de {max_retries} intentos")
+
+    def _send_durable_request(self, payload):
+        try:
+            response = requests.post(self.api_url, json=payload, headers={
+                "Content-Type": "application/json", "Accept": "application/json",
+                "X-Smtp2go-Api-Key": self.api_key,
+            }, timeout=30)
+        except requests.exceptions.ConnectTimeout:
+            raise DurableEmailError("safe_retry") from None
+        except requests.exceptions.RequestException:
+            raise DurableEmailError("uncertain") from None
+        if response.status_code == 429:
+            raise DurableEmailError("safe_retry")
+        if response.status_code >= 500:
+            raise DurableEmailError("uncertain")
+        if response.status_code != 200:
+            raise DurableEmailError("failed")
+        try:
+            data = response.json().get("data", {})
+        except (ValueError, AttributeError):
+            raise DurableEmailError("uncertain") from None
+        if data.get("succeeded", 0) > 0:
+            self.last_provider_id = str(data.get("email_id") or "")[:200] or None
+            return True
+        raise DurableEmailError("failed")
 
     def _send_gmail_smtp(
         self,

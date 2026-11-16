@@ -19,7 +19,7 @@ WORKERS = (
     "expired_requests_worker", "expired_reservations_worker", "delivery_reminders_worker",
     "subscription_reminders_worker", "expired_accepted_chats_worker", "cleanup_notifications_worker",
     "cleanup_request_images_worker", "orphaned_calls_sweep_worker", "ampliacion_radio_worker",
-    "escalamiento_traspaso_worker",
+    "escalamiento_traspaso_worker", "chas_reconciliation_worker", "business_email_worker",
 )
 
 
@@ -49,6 +49,8 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     self.stopped.append(name)
             self.worker_mocks[name] = AsyncMock(side_effect=worker)
         stubs = {
+            "tdservice.app.services.chas_checkout": module("chas", chas_reconciliation_worker=self.worker_mocks["chas_reconciliation_worker"]),
+            "tdservice.app.services.business_email_outbox": module("outbox", business_email_worker=self.worker_mocks["business_email_worker"]),
             "tdservice": module("tdservice"),
             "tdservice.app": module("tdservice.app"),
             "tdservice.app.services": module("tdservice.app.services", chat_service=self.chat),
@@ -84,6 +86,12 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(self.stopped, WORKERS)
         for worker in self.worker_mocks.values():
             worker.assert_awaited_once_with()
+
+    async def test_mail_worker_can_run_without_other_business_workers(self):
+        with patch.dict(os.environ, {'ENVIRONMENT':'local','SEED_ADMIN_ENABLED':'false','BACKGROUND_WORKERS_ENABLED':'false','BUSINESS_EMAIL_WORKER_ENABLED':'true'}):
+            await self.run_lifespan()
+        self.assertEqual(self.started, ['business_email_worker'])
+        self.assertEqual(self.stopped, ['business_email_worker'])
 
     async def test_local_qa_disables_mutations_but_keeps_functional_setup(self):
         for environment in ("dev", "development", "local", "test"):

@@ -1,0 +1,99 @@
+import asyncio
+import hashlib
+import logging
+from datetime import UTC, datetime, timedelta
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from tdservice.app.core.database import SessionLocal
+from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox as Notice
+
+logger = logging.getLogger(__name__)
+
+def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str,
+                           request_id: int | None = None, *, revision: str = 'initial', details=()):
+    from tdservice.app.services.business_registration_email import _MESSAGES
+    if event not in _MESSAGES:
+        raise ValueError('Evento de correo desconocido')
+    key = hashlib.sha256(f'{user_id}:{event}:{request_id}:{revision}'.encode()).hexdigest()
+    # The unique constraint also handles concurrent requests in separate workers.
+    if db.bind.dialect.name == 'postgresql':
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    db.execute(insert(Notice).values(
+        event_key=key, usuario_id=user_id, recipient=recipient, event=event,
+        solicitud_id=request_id, revision=revision, details=list(details),
+    ).on_conflict_do_nothing(index_elements=['event_key']))
+    return db.scalar(select(Notice).where(Notice.event_key == key))
+
+def _attempt(notice, outcome, *, actor=None, reason=None):
+    notice.attempts = [*notice.attempts, {
+        'at': datetime.now(UTC).isoformat(), 'outcome': outcome,
+        **({'actor_id': actor} if actor is not None else {}),
+        **({'reason': reason} if reason else {}),
+    }]
+    notice.updated_at = datetime.now(UTC)
+
+def dispatch_business_emails(limit=20):
+    from tdservice.app.services.business_registration_email import send_business_registration_email
+    from tdservice.app.services.email_service import EmailService, DurableEmailError
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        stale = db.scalars(select(Notice).where(Notice.status == 'sending',
+            Notice.updated_at < now-timedelta(minutes=5)).with_for_update(skip_locked=True)).all()
+        for notice in stale:
+            notice.status = 'uncertain'
+            _attempt(notice, 'worker_interrupted')
+        db.commit()
+    for _ in range(limit):
+        with SessionLocal() as db:
+            notice = db.scalar(select(Notice).where(Notice.status == 'pending',
+                Notice.next_attempt_at <= datetime.now(UTC)).order_by(Notice.id)
+                .with_for_update(skip_locked=True).limit(1))
+            if notice is None:
+                return
+            notice.status = 'sending'
+            _attempt(notice, 'started')
+            db.commit()
+            sender = EmailService()
+            sender.durable_delivery = True
+            try:
+                sent = send_business_registration_email(notice.recipient, notice.event,
+                    notice.solicitud_id, details=tuple(map(tuple, notice.details)), _sender=sender)
+                notice.status = 'sent' if sent else 'failed'
+                notice.provider_id = getattr(sender, 'last_provider_id', None)
+                _attempt(notice, notice.status)
+            except DurableEmailError as exc:
+                _attempt(notice, exc.outcome)
+                safe_retries = sum(a['outcome'] == 'safe_retry' for a in notice.attempts)
+                notice.status = 'pending' if exc.outcome == 'safe_retry' and safe_retries < 3 else (
+                    'failed' if exc.outcome == 'safe_retry' else exc.outcome)
+                notice.next_attempt_at = datetime.now(UTC)+timedelta(seconds=30*max(1,safe_retries))
+            except Exception:
+                # An unclassified transport error may occur after acceptance.
+                notice.status = 'uncertain'
+                _attempt(notice, 'unclassified_error')
+                logger.warning('Resultado de correo incierto (aviso=%s)', notice.id)
+            db.commit()
+
+def retry_business_email(db, notice_id, actor_id, *, reason, confirmed_not_delivered=False):
+    notice = db.scalar(select(Notice).where(Notice.id == notice_id).with_for_update())
+    if notice is None:
+        raise HTTPException(404, 'Aviso no encontrado')
+    if notice.status == 'uncertain' and not confirmed_not_delivered:
+        raise HTTPException(409, 'Confirma primero en SMTP2GO que el correo no fue aceptado.')
+    if notice.status not in ('failed','uncertain'):
+        raise HTTPException(409, 'Este aviso no admite reenvío.')
+    notice.status = 'pending'
+    notice.next_attempt_at = datetime.now(UTC)
+    _attempt(notice, 'manual_retry', actor=actor_id, reason=reason)
+    db.commit()
+
+async def business_email_worker():
+    while True:
+        try:
+            await asyncio.to_thread(dispatch_business_emails)
+        except Exception:
+            logger.warning('No se pudo procesar la cola de correos; se reintentará el ciclo.')
+        await asyncio.sleep(15)
