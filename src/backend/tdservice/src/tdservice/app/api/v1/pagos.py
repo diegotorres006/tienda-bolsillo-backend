@@ -13,6 +13,7 @@ from tdservice.app.core.security import (
 )
 from tdservice.app.models import Usuario
 from tdservice.app.models.Proveedor import LocalProveedor
+from tdservice.app.models.PagoChas import PagoChas
 from tdservice.app.models.Suscripcion import HistorialPago, Plan, SuscripcionNegocio
 from tdservice.app.schemas.pagos import (
     AdminHistorialItem,
@@ -211,15 +212,20 @@ async def admin_get_historial(
     _: object = Depends(require_permission("suscripciones", AccionCLAD.LISTAR)),
 ):
     # Obtenemos el historial de pagos ordenado por los mas recientes
-    historial = db.query(HistorialPago).order_by(HistorialPago.created_at.desc()).all()
+    historial = (
+        db.query(HistorialPago, PagoChas.referencia)
+        .outerjoin(PagoChas, PagoChas.historial_id == HistorialPago.id)
+        .order_by(HistorialPago.created_at.desc())
+        .all()
+    )
     resultado = []
-    for h in historial:
+    for h, chas_reference in historial:
         proveedor_nombre = "Desconocido"
         if h.suscripcion and h.suscripcion.proveedor:
             proveedor_nombre = h.suscripcion.proveedor.nombre_comercial or f"Proveedor {h.suscripcion.proveedor.id}"
         
         resultado.append(AdminHistorialItem(
-            transaccion_id=h.transaccion_id_deuna or "Desconocido",
+            transaccion_id=f"CHAS-{chas_reference}" if chas_reference else h.transaccion_id_deuna or "Desconocido",
             proveedor_nombre=proveedor_nombre,
             monto=h.monto,
             estado_pago=h.estado_pago,
