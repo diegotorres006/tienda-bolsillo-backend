@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -58,6 +59,20 @@ class SolicitudActualizacionSchema(BaseModel):
     updated_at: datetime
 
 
+class CampoCorreccionSchema(BaseModel):
+    id: str
+    etiqueta: str
+    tipo: Literal["campo", "documento"]
+    valorActual: str
+    motivoObservacion: str
+
+
+class CorreccionPendienteSchema(BaseModel):
+    version: datetime
+    campos: list[CampoCorreccionSchema]
+
+
 class SolicitudActualizacionDetailSchema(SolicitudActualizacionSchema):
     """Versión extendida que incluye los documentos staging adjuntos."""
     documentos: list[DocumentoStagingSchema] = []
+    correccion_pendiente: CorreccionPendienteSchema | None = None

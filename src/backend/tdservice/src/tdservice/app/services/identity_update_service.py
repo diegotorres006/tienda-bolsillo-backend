@@ -12,11 +12,14 @@ Regla de unicidad (multi-perfil):
   - Un mismo número de identificación puede existir UNA VEZ en clientes y UNA VEZ en proveedores.
   - No puede existir dos veces dentro del mismo tipo de perfil.
 """
+import json
 import logging
+from uuid import uuid4
 from datetime import date, datetime
 from tdservice.app.utils.activity_date import validate_activity_date
 
 from fastapi import BackgroundTasks, HTTPException, status
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -54,6 +57,7 @@ from tdservice.app.schemas.request.identity_update import (
     TipoPersonaIdentidadEnum,
 )
 from tdservice.app.schemas.response.identity_update import (
+    CorreccionPendienteSchema,
     DocumentoStagingSchema,
     SolicitudActualizacionDetailSchema,
     SolicitudActualizacionSchema,
@@ -688,6 +692,10 @@ class IdentityUpdateService(IIdentityUpdateService):
                 )
             _validate_fecha_nacimiento_representante(fecha_nacimiento_representante)
 
+        self._assert_no_pending(db, cliente_id=None, proveedor_id=proveedor_id)
+
+        cuenta_reutilizable = None
+        certificado_anterior = None
         if not tiene_cuenta:
             cuenta_faltantes = [
                 nombre for nombre, val in {
@@ -715,13 +723,44 @@ class IdentityUpdateService(IIdentityUpdateService):
                 raise HTTPException(
                     status_code=404, detail="Banco no encontrado"
                 )
-            if cuenta_repository.get_by_numero_cuenta(db, cuenta_numero_cuenta):
-                raise HTTPException(
-                    status_code=409,
-                    detail="El número de cuenta ya está registrado",
+            existente = cuenta_repository.get_by_numero_cuenta(db, cuenta_numero_cuenta)
+            if existente:
+                solicitud_anterior = (
+                    db.query(SolicitudActualizacionIdentidad.id)
+                    .filter_by(
+                        proveedor_id=proveedor_id,
+                        cuenta_id=existente.id,
+                        estado=EstadoSolicitudActualizacionEnum.RECHAZADO,
+                    )
+                    .first()
                 )
-
-        self._assert_no_pending(db, cliente_id=None, proveedor_id=proveedor_id)
+                if (
+                    existente.usuario_id != proveedor.usuario_id
+                    or existente.estado != EstadoCuentaEnum.RECHAZADA
+                    or not solicitud_anterior
+                ):
+                    raise HTTPException(status_code=409, detail="El número de cuenta ya está registrado")
+                cuenta_reutilizable = existente
+                # El certificado anterior sirve si los datos que acredita siguen siendo los mismos.
+                if (
+                    existente.banco_id == cuenta_banco_id
+                    and existente.tipo_cuenta == cuenta_tipo_cuenta
+                    and existente.ci_ruc == cuenta_ci_ruc
+                    and existente.nombre_titular == cuenta_nombre_titular
+                    and not documentos.get(TipoDocumentoEnum.CERT_BANCARIO)
+                ):
+                    certificado_anterior = (
+                        db.query(Documento)
+                        .filter_by(
+                            proveedor_id=proveedor_id,
+                            cuenta_id=existente.id,
+                            tipo_documento=TipoDocumentoEnum.CERT_BANCARIO,
+                            solicitud_actualizacion_id=None,
+                            estado=EstadoDocumentoEnum.PENDIENTE,
+                        )
+                        .order_by(Documento.id.desc())
+                        .first()
+                    )
 
         if pre_ruc:
             if not validate(pre_ruc):
@@ -742,12 +781,8 @@ class IdentityUpdateService(IIdentityUpdateService):
             )
 
         required_document_types = required_documents_for_provider(tipo_persona_efectivo)
-        if tiene_cuenta:
-            # El certificado bancario ya se validó junto con la cuenta que
-            # existe -- una corrección de identidad posterior no debe
-            # volver a exigirlo (agregar/corregir cuentas es
-            # responsabilidad de submit_verificacion_cuenta).
-            required_document_types = required_document_types - {TipoDocumentoEnum.CERT_BANCARIO}
+        if tiene_cuenta or certificado_anterior:
+            required_document_types -= {TipoDocumentoEnum.CERT_BANCARIO}
         missing = required_document_types - set(documentos.keys())
         if missing:
             raise MissingRequiredDocumentsError(
@@ -794,26 +829,31 @@ class IdentityUpdateService(IIdentityUpdateService):
                     sexo_representante.value if es_juridica and sexo_representante else None
                 ),
                 estado=EstadoSolicitudActualizacionEnum.PENDIENTE,
-                es_registro_inicial=(proveedor.estado == EstadoProveedorEnum.PERFIL_INCOMPLETO),
+                es_registro_inicial=proveedor.estado in (
+                    EstadoProveedorEnum.PERFIL_INCOMPLETO,
+                    EstadoProveedorEnum.PENDIENTE,
+                ),
             )
             db.add(solicitud)
             db.flush()
 
             cuenta = None
             if not tiene_cuenta:
-                cuenta = Cuenta(
-                    banco_id=cuenta_banco_id,
+                cuenta = cuenta_reutilizable or Cuenta(
                     usuario_id=proveedor.usuario_id,
                     numero_cuenta=cuenta_numero_cuenta,
-                    tipo_cuenta=TipoCuentaEnum(cuenta_tipo_cuenta),
-                    nombre_titular=cuenta_nombre_titular,
-                    ci_ruc=cuenta_ci_ruc,
-                    email=cuenta_email,
-                    estado=EstadoCuentaEnum.PENDIENTE_VERIFICACION,
                 )
+                cuenta.banco_id = cuenta_banco_id
+                cuenta.tipo_cuenta = TipoCuentaEnum(cuenta_tipo_cuenta)
+                cuenta.nombre_titular = cuenta_nombre_titular
+                cuenta.ci_ruc = cuenta_ci_ruc
+                cuenta.email = cuenta_email or (cuenta_reutilizable.email if cuenta_reutilizable else None)
+                cuenta.estado = EstadoCuentaEnum.PENDIENTE_VERIFICACION
                 db.add(cuenta)
                 db.flush()
                 solicitud.cuenta_id = cuenta.id
+                if certificado_anterior:
+                    certificado_anterior.solicitud_actualizacion_id = solicitud.id
 
             for tipo_doc, archivos in documentos.items():
                 for orden, archivo in enumerate(archivos or [], start=1):
@@ -1184,7 +1224,7 @@ class IdentityUpdateService(IIdentityUpdateService):
         """
         solicitud = db.query(SolicitudActualizacionIdentidad).filter(
             SolicitudActualizacionIdentidad.id == solicitud_id
-        ).first()
+        ).with_for_update().first()
 
         if not solicitud:
             raise SolicitudNotFoundError(f"Solicitud {solicitud_id} no encontrada.")
@@ -1194,6 +1234,11 @@ class IdentityUpdateService(IIdentityUpdateService):
                 f"La solicitud ya fue procesada con estado '{solicitud.estado.value}'. "
                 "Solo se pueden aprobar solicitudes en estado PENDIENTE."
             )
+        if solicitud.proveedor_id and self._get_observaciones(db, solicitud.id):
+            raise InvalidSolicitudStateError(
+                "Espera a que el negocio reenvíe las correcciones solicitadas."
+            )
+
 
         now = datetime.now()
 
@@ -1252,7 +1297,7 @@ class IdentityUpdateService(IIdentityUpdateService):
         """
         solicitud = db.query(SolicitudActualizacionIdentidad).filter(
             SolicitudActualizacionIdentidad.id == solicitud_id
-        ).first()
+        ).with_for_update().first()
 
         if not solicitud:
             raise SolicitudNotFoundError(f"Solicitud {solicitud_id} no encontrada.")
@@ -1412,9 +1457,119 @@ class IdentityUpdateService(IIdentityUpdateService):
         )
         result = []
         for sol in solicitudes:
-            sol.documentos
-            result.append(self._to_detail_schema(sol))
+            detail = self._to_detail_schema(sol)
+            if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE:
+                seguimiento = self._get_observaciones(db, sol.id)
+                if seguimiento:
+                    detail.correccion_pendiente = CorreccionPendienteSchema(
+                        version=seguimiento["updated_at"],
+                        campos=self._campos_observados(seguimiento),
+                    )
+            result.append(detail)
         return result
+
+    @staticmethod
+    def _get_observaciones(db: Session, solicitud_id: int):
+        return db.execute(
+            text("""
+                SELECT campos_json, historial_json, updated_at
+                FROM crm_solicitud_seguimiento
+                WHERE solicitud_id = :id AND crm_estado = 'OBSERVADA'
+            """),
+            {"id": solicitud_id},
+        ).mappings().first()
+
+    @staticmethod
+    def _campos_observados(seguimiento):
+        return [
+            campo for campo in seguimiento["campos_json"]
+            if campo["estado"] == "OBSERVADO" and campo["permitirEdicion"]
+        ]
+
+    def reenviar_correcciones_proveedor(
+        self,
+        db: Session,
+        solicitud_id: int,
+        proveedor_id: int,
+        email: str,
+        version: datetime,
+        cambios: dict,
+    ) -> None:
+        solicitud = (
+            db.query(SolicitudActualizacionIdentidad)
+            .filter_by(id=solicitud_id, proveedor_id=proveedor_id)
+            .with_for_update()
+            .first()
+        )
+        if not solicitud:
+            raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+        if solicitud.estado != EstadoSolicitudActualizacionEnum.PENDIENTE:
+            raise HTTPException(status_code=409, detail="La solicitud cambió. Actualiza su estado.")
+        seguimiento = self._get_observaciones(db, solicitud.id)
+        if not seguimiento or version != seguimiento["updated_at"]:
+            raise HTTPException(status_code=409, detail="La revisión cambió. Actualiza el estado de la solicitud.")
+        campos = self._campos_observados(seguimiento)
+        if not campos or set(cambios) != {campo["id"] for campo in campos}:
+            raise HTTPException(status_code=422, detail="Envía únicamente los campos y documentos observados.")
+
+        docs = {f"doc_{doc.id}": doc for doc in solicitud.documentos}
+        now = datetime.now()
+        for campo in campos:
+            key = campo["id"]
+            value = cambios[key]
+            if key in docs:
+                if not hasattr(value, "file"):
+                    raise HTTPException(status_code=422, detail="Adjunta un archivo para cada documento observado.")
+                doc = docs[key]
+                doc.contenido_pdf, doc.mime_type = read_document_file_bytes(value)
+                doc.nombre_archivo = (value.filename or doc.nombre_archivo)[:100]
+                doc.ruta_archivo = None
+                doc.estado = EstadoDocumentoEnum.PENDIENTE
+                doc.verificado = False
+                doc.verificado_por = None
+                doc.fecha_verificacion = None
+                doc.observaciones = None
+                doc.updated_at = now
+                value = doc.nombre_archivo
+            elif key == "ruc" and isinstance(value, str):
+                value = value.strip()
+                if len(value) != 13 or not validate(value):
+                    raise HTTPException(status_code=422, detail="Ingresa un RUC válido de 13 dígitos.")
+                self._validate_ruc_unique_in_proveedores(db, value, exclude_proveedor_id=proveedor_id)
+                solicitud.pre_ruc = value
+            elif key == "razon_social" and isinstance(value, str) and 1 <= len(value.strip()) <= 255:
+                value = value.strip()
+                solicitud.pre_razon_social = value
+            else:
+                raise HTTPException(status_code=422, detail="Revisa el valor del campo observado.")
+            campo.update(valorActual=value, estado="PENDIENTE", motivoObservacion=None, permitirEdicion=False)
+
+        solicitud.motivo_rechazo = None
+        solicitud.updated_at = now
+        historial = seguimiento["historial_json"]
+        historial.append({
+            "id": f"HIST-{uuid4()}",
+            "fecha": now.isoformat(),
+            "responsable": email,
+            "rol": "SOLICITANTE",
+            "accion": "Reenvío de correcciones",
+            "estadoAnterior": "OBSERVADA",
+            "estadoNuevo": "CORREGIDA",
+        })
+        db.execute(
+            text("""
+                UPDATE crm_solicitud_seguimiento
+                SET crm_estado = 'CORREGIDA', campos_json = CAST(:campos AS jsonb),
+                    historial_json = CAST(:historial AS jsonb), updated_at = NOW()
+                WHERE solicitud_id = :id
+            """),
+            {
+                "id": solicitud.id,
+                "campos": json.dumps(seguimiento["campos_json"]),
+                "historial": json.dumps(historial),
+            },
+        )
+        db.commit()
 
     def get_document_bytes(
         self,
