@@ -18,7 +18,7 @@ Rutas administrador:
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import (
     APIRouter,
@@ -420,6 +420,41 @@ def get_my_provider_solicitudes(
     if not proveedor:
         raise HTTPException(status_code=404, detail="No tienes perfil de proveedor")
     return identity_update_service.get_solicitudes_by_proveedor(db, proveedor.id)
+
+
+@router.post(
+    "/my/provider/{solicitud_id}/correcciones",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reenviar campos observados de una solicitud propia",
+)
+async def reenviar_correcciones_proveedor(
+    solicitud_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
+    current_user: Usuario = Depends(get_current_user),
+):
+    proveedor = db.query(Proveedor).filter_by(usuario_id=current_user.id).first()
+    if not proveedor:
+        raise HTTPException(status_code=404, detail="No tienes perfil de proveedor")
+
+    async with request.form() as form:
+        items = form.multi_items()
+        if len(items) != len(form):
+            raise HTTPException(status_code=422, detail="Cada corrección debe enviarse una sola vez.")
+        cambios = dict(items)
+        try:
+            version = datetime.fromisoformat(cambios.pop("version"))
+        except (TypeError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail="Actualiza el estado de la solicitud.") from exc
+        try:
+            identity_update_service.reenviar_correcciones_proveedor(
+                db, solicitud_id, proveedor.id, current_user.email, version, cambios,
+            )
+        except (InvalidFileTypeError, InvalidIdentificationNumberError) as exc:
+            raise HTTPException(status_code=422, detail=exc.message) from exc
+        except FileTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=exc.message) from exc
 
 
 # ── Endpoints de administrador ────────────────────────────────────────────────

@@ -116,12 +116,13 @@ def _map_crm_estado(
             return "PAGO_APROBADO"
         if latest_payment.estado_pago in ("PENDING", "PENDIENTE_REVISION"):
             return "COMPROBANTE_SUBIDO"
+    if sol.estado == EstadoSolicitudActualizacionEnum.RECHAZADO:
+        return "RECHAZADA" if sol.proveedor_id else ("OBSERVADA" if sol.motivo_rechazo else "RECHAZADA")
+    if sol.estado == EstadoSolicitudActualizacionEnum.APROBADO:
+        if not seg or seg.get("crm_estado") in {"OBSERVADA", "CORREGIDA", "EN_REVISION", "RECIBIDA"}:
+            return "APROBADA_DOCUMENTAL"
     if seg and seg.get("crm_estado"):
         return str(seg["crm_estado"])
-    if sol.estado == EstadoSolicitudActualizacionEnum.APROBADO:
-        return "APROBADA_DOCUMENTAL"
-    if sol.estado == EstadoSolicitudActualizacionEnum.RECHAZADO:
-        return "OBSERVADA" if sol.motivo_rechazo else "RECHAZADA"
     return "EN_REVISION"
 
 
@@ -135,7 +136,7 @@ def _serialize_crm_solicitud(
     cli = sol.cliente
     base_campos = _derive_base_campos(sol)
     saved_campos = seg.get("campos_json") if seg else None
-    if isinstance(saved_campos, list) and saved_campos:
+    if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE and isinstance(saved_campos, list) and saved_campos:
         saved_by_id = {c["id"]: c for c in saved_campos if isinstance(c, dict) and "id" in c}
         merged_campos = []
         for base in base_campos:
@@ -327,10 +328,13 @@ def revisar_campos_crm(
         db.query(SolicitudActualizacionIdentidad)
         .options(joinedload(SolicitudActualizacionIdentidad.documentos), joinedload(SolicitudActualizacionIdentidad.proveedor))
         .filter(SolicitudActualizacionIdentidad.id == solicitud_id)
+        .with_for_update(of=SolicitudActualizacionIdentidad)
         .first()
     )
     if not sol:
         raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+    if sol.estado != EstadoSolicitudActualizacionEnum.PENDIENTE:
+        raise HTTPException(status_code=409, detail="La solicitud ya fue procesada.")
 
     base_campos = _derive_base_campos(sol)
     seg = db.execute(
@@ -391,8 +395,7 @@ def revisar_campos_crm(
         }
     )
 
-    if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE:
-        sol.motivo_rechazo = summary_reason[:500]
+    sol.motivo_rechazo = summary_reason[:500]
 
     db.execute(
         text(
