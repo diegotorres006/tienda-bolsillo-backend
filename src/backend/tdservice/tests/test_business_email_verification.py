@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("FIREBASE_ENABLED", "false")
@@ -41,6 +41,7 @@ from tdservice.app.models import (
     TipoDocumentoEnum,
     Usuario,
 )
+from tdservice.app.schemas.response.usuario import UsuarioProveedorSignupResponse
 from tdservice.app.utils.password import hash_password
 
 
@@ -105,9 +106,9 @@ def _build_signup_payload(
     }
 
 
-def _fake_signup_response(email: str) -> dict:
+def _fake_signup_response(email: str) -> UsuarioProveedorSignupResponse:
     now = datetime.now().isoformat()
-    return {
+    return UsuarioProveedorSignupResponse.model_validate({
         "usuario": {
             "id": 77,
             "email": email,
@@ -138,7 +139,8 @@ def _fake_signup_response(email: str) -> dict:
             "updated_at": now,
         },
         "cuentas": [],
-    }
+        "solicitud_id": 321,
+    })
 
 
 class BusinessEmailVerificationTests(unittest.TestCase):
@@ -189,7 +191,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         sent_codes = []
         sent_event = threading.Event()
 
-        def fake_send(*, email, code, user_name=None):
+        def fake_send(*, email, code, user_name=None, expires_in_minutes=None):
             sent_codes.append((email, code))
             sent_event.set()
             return True
@@ -221,7 +223,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         captured = []
         sent_event = threading.Event()
 
-        def fake_send(*, email, code, user_name=None):
+        def fake_send(*, email, code, user_name=None, expires_in_minutes=None):
             captured.append((email, code))
             sent_event.set()
             return True
@@ -274,7 +276,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         completed = threading.Event()
         captured = []
 
-        def slow_send(*, email, code, user_name=None):
+        def slow_send(*, email, code, user_name=None, expires_in_minutes=None):
             gate.wait(timeout=2.0)
             captured.append((email, code))
             completed.set()
@@ -311,7 +313,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
                     db.commit()
                 attempted = threading.Event()
 
-                def failing_send(*, email, code, user_name=None):
+                def failing_send(*, email, code, user_name=None, expires_in_minutes=None):
                     attempted.set()
                     val = effect[0]
                     if isinstance(val, Exception):
@@ -348,7 +350,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         codes = []
         sent_event = threading.Event()
 
-        def fake_send(*, email, code, user_name=None):
+        def fake_send(*, email, code, user_name=None, expires_in_minutes=None):
             codes.append(code)
             sent_event.set()
             return True
@@ -407,7 +409,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         codes = []
         sent_event = threading.Event()
 
-        def fake_send(*, email, code, user_name=None):
+        def fake_send(*, email, code, user_name=None, expires_in_minutes=None):
             codes.append(code)
             sent_event.set()
             return True
@@ -515,7 +517,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         with patch(
             "tdservice.app.services.business_email_verification_service.SignupService.register_provider",
             side_effect=fake_register,
-        ):
+        ), patch.object(business_email_auth, "send_business_registration_email") as send_email:
             failed = self.client.post(
                 "/api/auth/business-register",
                 data={
@@ -526,6 +528,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
                 files=files,
             )
             self.assertEqual(failed.status_code, 409)
+            send_email.assert_not_called()
 
             with self.SessionLocal() as db:
                 self.assertEqual(db.query(BusinessEmailVerification).count(), 1)
@@ -560,6 +563,10 @@ class BusinessEmailVerificationTests(unittest.TestCase):
                 files=files,
             )
             self.assertEqual(replay.status_code, 400)
+            self.assertEqual(send_email.call_args_list, [
+                call("negocio@example.com", "account_created"),
+                call("negocio@example.com", "request_received", 321),
+            ])
 
 
 TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
@@ -637,7 +644,7 @@ class BusinessEmailPostgresConcurrencyTests(unittest.TestCase):
         )
         sent_event = threading.Event()
 
-        def fake_send(*, email, code, user_name=None):
+        def fake_send(*, email, code, user_name=None, expires_in_minutes=None):
             codes.append(code)
             sent_event.set()
             return True

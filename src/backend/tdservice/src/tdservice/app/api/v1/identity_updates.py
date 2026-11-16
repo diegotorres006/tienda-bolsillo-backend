@@ -18,7 +18,7 @@ Rutas administrador:
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import (
     APIRouter,
@@ -65,6 +65,7 @@ from tdservice.app.schemas.request.identity_update import (
 from tdservice.app.schemas.response.identity_update import (
     SolicitudActualizacionDetailSchema,
 )
+from tdservice.app.services.business_registration_email import send_business_registration_email
 from tdservice.app.services.identity_update_service import get_identity_update_service
 from tdservice.app.services.interfaces.identity_update_service import (
     IIdentityUpdateService,
@@ -282,6 +283,7 @@ async def submit_cliente_identity_update(
 )
 async def submit_proveedor_identity_update(
     proveedor_id: int,
+    background_tasks: BackgroundTasks,
     payload: str = Form(
         ...,
         description=(
@@ -360,7 +362,7 @@ async def submit_proveedor_identity_update(
         docs_map[TipoDocumentoEnum.FOTOS_ESTABLECIMIENTO] = documento_fotos_establecimiento
 
     try:
-        return identity_update_service.submit_actualizacion_proveedor(
+        result = identity_update_service.submit_actualizacion_proveedor(
             db=db,
             proveedor_id=proveedor_id,
             pre_ruc=pre_ruc,
@@ -382,6 +384,10 @@ async def submit_proveedor_identity_update(
             cuenta_email=cuenta_email,
             documentos=docs_map,
         )
+        background_tasks.add_task(
+            send_business_registration_email, proveedor.usuario.email, "request_received", result.id,
+        )
+        return result
     except HTTPException:
         raise
     except Exception as exc:
@@ -420,6 +426,45 @@ def get_my_provider_solicitudes(
     if not proveedor:
         raise HTTPException(status_code=404, detail="No tienes perfil de proveedor")
     return identity_update_service.get_solicitudes_by_proveedor(db, proveedor.id)
+
+
+@router.post(
+    "/my/provider/{solicitud_id}/correcciones",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Reenviar campos observados de una solicitud propia",
+)
+async def reenviar_correcciones_proveedor(
+    solicitud_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
+    current_user: Usuario = Depends(get_current_user),
+):
+    proveedor = db.query(Proveedor).filter_by(usuario_id=current_user.id).first()
+    if not proveedor:
+        raise HTTPException(status_code=404, detail="No tienes perfil de proveedor")
+
+    async with request.form() as form:
+        items = form.multi_items()
+        if len(items) != len(form):
+            raise HTTPException(status_code=422, detail="Cada corrección debe enviarse una sola vez.")
+        cambios = dict(items)
+        try:
+            version = datetime.fromisoformat(cambios.pop("version"))
+        except (TypeError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=422, detail="Actualiza el estado de la solicitud.") from exc
+        try:
+            identity_update_service.reenviar_correcciones_proveedor(
+                db, solicitud_id, proveedor.id, current_user.email, version, cambios,
+            )
+            background_tasks.add_task(
+                send_business_registration_email, current_user.email, "corrections_received", solicitud_id,
+            )
+        except (InvalidFileTypeError, InvalidIdentificationNumberError) as exc:
+            raise HTTPException(status_code=422, detail=exc.message) from exc
+        except FileTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=exc.message) from exc
 
 
 # ── Endpoints de administrador ────────────────────────────────────────────────

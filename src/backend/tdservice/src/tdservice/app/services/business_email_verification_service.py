@@ -257,6 +257,7 @@ class BusinessEmailVerificationService:
                     email=email,
                     code=code,
                     user_name=None,
+                    expires_in_minutes=CODE_EXPIRE_MINUTES,
                 )
                 if sent is False:
                     logger.warning(

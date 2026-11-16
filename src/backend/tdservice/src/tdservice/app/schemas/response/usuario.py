@@ -75,3 +75,4 @@ class UsuarioProveedorSignupResponse(BaseModel):
     usuario: UsuarioDetalleSchema
     proveedor: ProveedorSchema
     cuentas: list[CuentaResponse] = []
+    solicitud_id: int | None = None

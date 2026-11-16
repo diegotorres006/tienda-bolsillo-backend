@@ -142,7 +142,8 @@ class EmailService(IEmailService):
             raise SMTPEmailError(f"Error al enviar email de reseteo: {e!s}")
 
     def send_verification_email(
-        self, email: str, code: str, user_name: str | None = None
+        self, email: str, code: str, user_name: str | None = None,
+        *, expires_in_minutes: int | None = None,
     ) -> bool:
         """
         Envía un correo electrónico de verificación de email al usuario con el código de validación.
@@ -160,17 +161,15 @@ class EmailService(IEmailService):
         """
         logger.info("Solicitando envío de correo de verificación")
         try:
-            subject = "Tienda Bolsillo VERIFICA TU CUENTA"
-            html_body = self._build_verification_email_body(
-                user_name,
-                code,
-                self.verification_expiration_hours,
-            )
-            text_body = self._build_verification_text_body(
-                user_name,
-                code,
-                self.verification_expiration_hours,
-            )
+            business = expires_in_minutes is not None
+            subject = "tienda bolsillo | Verifica tu correo" if business else "Tienda Bolsillo VERIFICA TU CUENTA"
+            if business:
+                unit = "minuto" if expires_in_minutes == 1 else "minutos"
+                expiration = f"{expires_in_minutes} {unit}"
+            else:
+                expiration = f"{self.verification_expiration_hours} horas"
+            html_body = self._build_verification_email_body(user_name, code, expiration, business=business)
+            text_body = self._build_verification_text_body(user_name, code, expiration, business=business)
 
             provider = (email_config.email_provider or "smtp2go").lower()
             if provider == "gmail_smtp":
@@ -427,52 +426,20 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
         """
 
     def _build_verification_email_body(
-        self,
-        user_name: str | None,
-        code: str,
-        expiration_hours: int,
+        self, user_name: str | None, code: str, expiration: str, *, business: bool,
     ) -> str:
         """
         Construye el cuerpo HTML del email de verificación.
         
         Args:
             user_name (str | None): Nombre del usuario.
-            code (str): Código de 6 dígitos para verificación.
-            
-        Returns:
-            str: HTML del email.
+            code (str): Código de verificación.
+            expiration (str): Plazo que se mostrará al usuario.
         """
         greeting = f"Hola {user_name}," if user_name else "Hola,"
-
-        return f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <title>Verifica tu cuenta</title>
-        </head>
-        <body style="font-family: Arial, sans-serif; color: #333; text-align: center; padding: 20px;">
-            <div style="max-width: 600px; margin: 0 auto; text-align: left;">
-                <div style="text-align: center; margin-bottom: 10px;">
-                    <h2 style="font-weight: bold; margin: 0;">Tienda Bolsillo</h2>
-                </div>
-                <div style="text-align: center; margin-bottom: 20px;">
-                    <img src="cid:{_LOGO_CID}" alt="Tienda Bolsillo Logo" style="width: 150px; height: auto;">
-                </div>
-
-                <h1 style="text-align: center; font-size: 24px; margin-bottom: 20px;">¡Ya falta poco!</h1>
-
-                <p>{greeting}</p>
-                <p>¡Gracias por registrarte en Tienda Bolsillo!</p>
-                
-                <p>Para completar tu registro, por favor ingresa el siguiente código de verificación en la aplicación:</p>
-                
-                <div style="background-color: #f8f9fa; padding: 15px; margin: 20px 0; border: 2px solid #3498db; text-align: center; border-radius: 5px;">
-                    <p style="margin: 0; font-size: 28px; font-family: monospace; letter-spacing: 3px; font-weight: bold; color: #333;">{code}</p>
-                </div>
-
-                <p>Por tu seguridad, este código expirará en <strong>{expiration_hours} horas</strong>.</p>
-
+        location = "el formulario de Mi Negocio" if business else "la aplicación"
+        brand = "tienda bolsillo" if business else "Tienda Bolsillo"
+        mobile_link = "" if business else f"""
                 <div style="text-align: center; margin: 20px 0;">
                     <a href="{self.api_public_base_url}/verify?code={code}"
                        style="display:inline-block;background-color:#3498db;color:#ffffff;
@@ -483,6 +450,38 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
                 <p style="font-size: 12px; color: #777; text-align: center;">
                     ¿No funciona el botón? Ingresa el código de arriba manualmente en la app.
                 </p>
+        """
+
+        return f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <title>{'Verifica tu correo' if business else 'Verifica tu cuenta'}</title>
+        </head>
+        <body style="font-family: Arial, sans-serif; color: #333; text-align: center; padding: 20px;">
+            <div style="max-width: 600px; margin: 0 auto; text-align: left;">
+                <div style="text-align: center; margin-bottom: 10px;">
+                    <h2 style="font-weight: bold; margin: 0;">{brand}</h2>
+                </div>
+                <div style="text-align: center; margin-bottom: 20px;">
+                    <img src="cid:{_LOGO_CID}" alt="Logo de {brand}" style="width: 150px; height: auto;">
+                </div>
+
+                <h1 style="text-align: center; font-size: 24px; margin-bottom: 20px;">¡Ya falta poco!</h1>
+
+                <p>{greeting}</p>
+                <p>¡Gracias por registrarte en {brand}!</p>
+                
+                <p>Para completar tu registro, por favor ingresa el siguiente código de verificación en {location}:</p>
+                
+                <div style="background-color: #f8f9fa; padding: 15px; margin: 20px 0; border: 2px solid #3498db; text-align: center; border-radius: 5px;">
+                    <p style="margin: 0; font-size: 28px; font-family: monospace; letter-spacing: 3px; font-weight: bold; color: #333;">{code}</p>
+                </div>
+
+                <p>Por tu seguridad, este código expirará en <strong>{expiration}</strong>.</p>
+
+                {mobile_link}
 
                 <hr style="border: none; border-top: 1px solid #ccc; margin: 20px 0;">
 
@@ -498,7 +497,7 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
                 </p>
                 
                 <p style="font-size: 12px; color: #555; text-align: center; margin-top: 30px;">
-                    © 2026 Tienda Bolsillo. Todos los derechos reservados.
+                    © 2026 {brand}. Todos los derechos reservados.
                 </p>
             </div>
         </body>
@@ -506,10 +505,7 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
         """
 
     def _build_verification_text_body(
-        self,
-        user_name: str | None,
-        code: str,
-        expiration_hours: int,
+        self, user_name: str | None, code: str, expiration: str, *, business: bool,
     ) -> str:
         """
         Construye el cuerpo de texto plano del email de verificación (fallback).
@@ -522,24 +518,27 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
             str: Texto plano del email.
         """
         greeting = f"Hola {user_name}," if user_name else "Hola,"
-        
+        location = "el formulario de Mi Negocio" if business else "la aplicación"
+        brand = "tienda bolsillo" if business else "Tienda Bolsillo"
+        mobile_link = "" if business else (
+            "Si estás en tu celular, abre este enlace para autocompletar el código en la app: "
+            f"{self.api_public_base_url}/verify?code={code}\n\n"
+        )
+
         return f"""
 ¡Ya falta poco!
 
 {greeting}
 
-¡Gracias por registrarte en Tienda Bolsillo!
+¡Gracias por registrarte en {brand}!
 
-Para completar tu registro, por favor ingresa el siguiente código de verificación en la aplicación:
+Para completar tu registro, por favor ingresa el siguiente código de verificación en {location}:
 
 {code}
 
-Por tu seguridad, este código expirará en {expiration_hours} horas.
+Por tu seguridad, este código expirará en {expiration}.
 
-Si estás en tu celular, también puedes abrir este link para autocompletar el
-código en la app: {self.api_public_base_url}/verify?code={code}
-
----
+{mobile_link}---
 Bienvenido/a, a la experiencia de comercio digital en venta social.
 ---
 
@@ -548,7 +547,7 @@ Si no solicitaste este registro, puedes ignorar el correo.
 Confidencialidad y Cumplimiento Legal:
 La información contenida en este mensaje es confidencial y para uso exclusivo de su destinatario. Se prohíbe su distribución o copia total o parcial sin autorización previa de www.tiendabolsillo.com Este mensaje cumple con la Ley de Comercio Electrónico, Firmas Electrónicas y Mensajes de Datos, y su Reglamento vigente en Ecuador. Las opiniones expresadas que no correspondan al modelo de negocio son responsabilidad exclusiva del remitente.
 
-© 2026 Tienda Bolsillo. Todos los derechos reservados.
+© 2026 {brand}. Todos los derechos reservados.
         """
 
     def _send_email_request(self, payload: dict) -> bool:
@@ -705,6 +704,8 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
         subject: str,
         text_body: str,
         html_body: str | None = None,
+        *,
+        inline_logo: bool = False,
     ) -> bool:
         """Envía un correo simple a través del proveedor configurado (SMTP2GO o Gmail)."""
         resolved_html = html_body or f"<pre style='font-family:Arial,sans-serif;white-space:pre-wrap'>{text_body}</pre>"
@@ -715,7 +716,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 subject=subject,
                 html_body=resolved_html,
                 text_body=text_body,
-                inline_logo=False,
+                inline_logo=inline_logo,
             )
         from_email = self._require_str(self.from_email, "SMTP_EMAIL_FROM")
         from_name = self._require_str(self.from_name, "SMTP_EMAIL_FROM_NAME")
@@ -726,6 +727,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 "subject": subject,
                 "html_body": resolved_html,
                 "text_body": text_body,
+                **({"inlines": [self._smtp2go_logo_inline()]} if inline_logo else {}),
             }
         )
 
