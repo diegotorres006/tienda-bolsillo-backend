@@ -23,6 +23,7 @@ dependencies = [
   "python-jose[cryptography]==3.5.0",
   "cryptography==50.0.1", # Cifrado AES-GCM de datos bancarios (Cuenta.numero_cuenta) -- ya venía como dependencia transitiva de python-jose, se declara directo para no depender de que ese extra la siga arrastrando
   "requests==2.32.5",
+  "httpx==0.28.1",
   "agora-token-builder==1.0.0", # For streaming token server
   "firebase_admin==7.1.0" # For push notifications
 ]

@@ -173,3 +173,95 @@ class LocalPostgresTests(unittest.TestCase):
             result=asyncio.run(self.pagos.verify_payment(VerifyPaymentRequest(transaction_ref=payment.transaction_id),user,db))
             self.assertFalse(result.suscripcion_activada)
             self.assertEqual(db.execute(text('SELECT plan_id,fecha_vencimiento FROM suscripciones WHERE local_id=43')).one(),before)
+
+    def test_06_chas_reuses_pending_checkout_and_activates_local_once(self):
+        from datetime import UTC
+        from decimal import Decimal
+        from fastapi import HTTPException
+        from tdservice.app.api.v1 import chas
+        from tdservice.app.services import chas_checkout
+        from tdservice.app.services.chas_service import ChasQr
+
+        self.apply_chas_migration()
+        with self.engine.begin() as db:
+            db.execute(text("INSERT INTO locales_proveedor(id,proveedor_id,tipo_local,estado) "
+                            "VALUES(44,4,'SUCURSAL','ACTIVO')"))
+        user = types.SimpleNamespace(proveedor_operado=types.SimpleNamespace(id=4), local_operado_id=44)
+        other = types.SimpleNamespace(proveedor_operado=types.SimpleNamespace(id=4), local_operado_id=41)
+        request = chas.CheckoutRequest(plan_id=2, local_id=44, request_id=uuid4())
+        calls = {"create": 0, "status": 0}
+
+        class Gateway:
+            async def create(self, client, reference, amount):
+                calls["create"] += 1
+                self_assert.assertEqual(amount, Decimal("5.74"))
+                return ChasQr("sandbox-44", "iVBORw0KGgo=", datetime.now(UTC) + timedelta(minutes=15))
+            async def status(self, client, order_id, reference, amount):
+                calls["status"] += 1
+                self_assert.assertEqual(order_id, "sandbox-44")
+                return "APPROVED"
+
+        self_assert = self
+        with patch.object(chas, "chas_client", Gateway), patch.object(chas_checkout, "chas_client", Gateway), \
+                patch.object(chas, "new_checkouts_enabled", return_value=True), Session(self.engine) as db:
+            checkout = asyncio.run(chas.checkout(request, user, db))
+            self.assertEqual((checkout.status, checkout.local_id, checkout.suscripcion_activada), ("PENDING", 44, False))
+            self.assertEqual(asyncio.run(chas.checkout(request, user, db)), checkout)
+            recovery = chas.CheckoutRequest(plan_id=2, local_id=44, request_id=uuid4())
+            self.assertEqual(asyncio.run(chas.checkout(recovery, user, db)), checkout)
+            verify = chas.VerifyRequest(transaction_ref=checkout.transaction_id)
+            with self.assertRaises(HTTPException) as error:
+                asyncio.run(chas.verify(verify, other, db))
+            self.assertEqual(error.exception.status_code, 404)
+            db.rollback()
+
+            def confirm(_):
+                with Session(self.engine) as concurrent_db:
+                    return asyncio.run(chas.verify(verify, user, concurrent_db))
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(confirm, range(2)))
+            self.assertTrue(asyncio.run(chas.verify(verify, user, db)).suscripcion_activada)
+            history = db.execute(text("SELECT h.bono_dias,h.fecha_inicio_periodo_pagado,h.fecha_fin_cobertura "
+                                      "FROM historial_pagos h JOIN pagos_chas c ON c.historial_id=h.id "
+                                      "WHERE c.referencia=:id"), {"id": checkout.transaction_id}).one()
+            self.assertEqual(history.bono_dias, 45)
+            self.assertEqual(history.fecha_fin_cobertura - history.fecha_inicio_periodo_pagado, timedelta(days=30))
+            self.assertEqual(calls, {"create": 1, "status": 1})
+            self.assertEqual(asyncio.run(chas.checkout(request, user, db)).status, "APPROVED")
+            recovered = asyncio.run(chas.checkout(recovery, user, db))
+            self.assertEqual((recovered.transaction_id, recovered.status), (checkout.transaction_id, "APPROVED"))
+            self.assertEqual(calls, {"create": 1, "status": 1})
+
+    def test_07_chas_unknown_attempt_blocks_regeneration_and_webhook_requires_key(self):
+        from fastapi import HTTPException
+        from tdservice.app.api.v1 import chas
+        from tdservice.app.services.chas_service import ChasError
+
+        self.apply_chas_migration()
+        with self.engine.begin() as db:
+            db.execute(text("INSERT INTO locales_proveedor(id,proveedor_id,tipo_local,estado) "
+                            "VALUES(45,4,'SUCURSAL','ACTIVO')"))
+        user = types.SimpleNamespace(proveedor_operado=types.SimpleNamespace(id=4), local_operado_id=45)
+        calls = []
+        class Gateway:
+            async def create(self, client, reference, amount):
+                calls.append(reference)
+                raise ChasError("simulated timeout")
+        with patch.object(chas, "chas_client", Gateway), patch.object(chas, "new_checkouts_enabled", return_value=True), \
+                patch.dict(os.environ, {"CHAS_WEBHOOK_KEY": "test-webhook-key"}), Session(self.engine) as db:
+            def checkout():
+                return asyncio.run(chas.checkout(chas.CheckoutRequest(plan_id=2, local_id=45, request_id=uuid4()), user, db))
+            first = checkout()
+            self.assertEqual(first.status, "UNKNOWN")
+            self.assertEqual(checkout().transaction_id, first.transaction_id)
+            self.assertEqual(calls, [first.transaction_id])
+            with self.assertRaises(HTTPException) as error:
+                chas.webhook(chas.NotificationRequest(orderId="unrecognised"), "bad", db)
+            self.assertEqual(error.exception.status_code, 401)
+            self.assertEqual(chas.webhook(chas.NotificationRequest(orderId="unrecognised"), "test-webhook-key", db).status_code, 202)
+
+    def apply_chas_migration(self):
+        with self.engine.connect() as db:
+            db.exec_driver_sql((BACKEND / "database/migrations/120_chas_subscription_payments.sql").read_text())
+            db.commit()

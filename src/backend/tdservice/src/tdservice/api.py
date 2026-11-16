@@ -45,6 +45,7 @@ from tdservice.app.jobs import (
 )
 
 from tdservice.app.jobs.subscription_reminders_job import subscription_reminders_worker
+from tdservice.app.services.chas_checkout import chas_reconciliation_worker
 
 _tdservice_logger = logging.getLogger("tdservice")
 if not _tdservice_logger.handlers:
@@ -115,6 +116,7 @@ async def lifespan(app: FastAPI):
             expired_reservations_worker,
             delivery_reminders_worker,
             subscription_reminders_worker,
+            chas_reconciliation_worker,
             expired_accepted_chats_worker,
             cleanup_notifications_worker,
             cleanup_request_images_worker,
