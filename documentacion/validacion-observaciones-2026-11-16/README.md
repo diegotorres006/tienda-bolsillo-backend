@@ -32,3 +32,10 @@ El ejecutor crea y elimina una base aleatoria tb_observations_* exclusivamente e
 Reiniciar el backend local para cargar el cambio. BUSINESS_EMAIL_WORKER_ENABLED=true permite procesar correos sin activar los otros trabajadores de negocio.
 No se implementó automatización de renovación por vencimiento. No se publicó a producción. La navegación desde sesión cerrada continúa remitiendo a la aplicación; no se añadió un inicio de sesión web nuevo.
 Los criterios funcionales de observaciones tienen pruebas. El punto de PR/revisión humana se completa únicamente cuando otra persona revise y apruebe los cambios. La nueva aceptación del proveedor se validó con simulación; la entrega real anterior consta en el PDF de correos del frontend.
+
+## Pull Requests preparados
+- Backend (borrador): https://github.com/PasanteUno/tienda-bolsillo-backend/pull/10
+- Frontend (borrador): https://github.com/PasanteUno/tiendabolsillo-frontend/pull/34
+
+El backend local actualizado se inició y respondió HTTP 200 en /api/health, puerto 8082. Los PR no se han fusionado ni publicado a producción.
+Si un registro antiguo no tiene los bytes del documento original, la corrección devuelve 409 para evitar reemplazarlo sin conservar evidencia; soporte debe recuperar primero ese original.
