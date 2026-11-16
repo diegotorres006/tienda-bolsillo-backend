@@ -517,7 +517,7 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         with patch(
             "tdservice.app.services.business_email_verification_service.SignupService.register_provider",
             side_effect=fake_register,
-        ), patch.object(business_email_auth, "send_business_registration_email") as send_email:
+        ), patch("tdservice.app.services.business_registration_email.EmailService.send_plain_email") as send_email:
             failed = self.client.post(
                 "/api/auth/business-register",
                 data={
@@ -563,10 +563,9 @@ class BusinessEmailVerificationTests(unittest.TestCase):
                 files=files,
             )
             self.assertEqual(replay.status_code, 400)
-            self.assertEqual(send_email.call_args_list, [
-                call("negocio@example.com", "account_created"),
-                call("negocio@example.com", "request_received", 321),
-            ])
+            # SignupService now owns the transactional outbox; this mocked signup
+            # must never trigger a non-durable background delivery in the router.
+            send_email.assert_not_called()
 
 
 TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
