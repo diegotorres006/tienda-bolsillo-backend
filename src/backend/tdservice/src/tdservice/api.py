@@ -125,6 +125,9 @@ async def lifespan(app: FastAPI):
             escalamiento_traspaso_worker,
         )
         all_tasks = [asyncio.create_task(worker()) for worker in workers]
+    if _env_bool("BUSINESS_EMAIL_WORKER_ENABLED", workers_enabled):
+        from tdservice.app.services.business_email_outbox import business_email_worker
+        all_tasks.append(asyncio.create_task(business_email_worker()))
     try:
         yield
     finally:

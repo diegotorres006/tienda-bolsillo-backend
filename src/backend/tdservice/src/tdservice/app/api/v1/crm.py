@@ -1,5 +1,7 @@
 import json
+from uuid import uuid4
 import logging
+from tdservice.app.services.business_email_outbox import enqueue_business_email
 from datetime import datetime
 from typing import Any
 
@@ -25,7 +27,6 @@ from tdservice.app.models.enums import EstadoSolicitudActualizacionEnum, TipoPer
 from tdservice.app.models.Suscripcion import HistorialPago, SuscripcionNegocio
 from tdservice.app.services.business_registration_email import (
     correction_email_label,
-    send_business_registration_email,
 )
 from tdservice.app.services.identity_update_service import (
     IIdentityUpdateService,
@@ -120,12 +121,13 @@ def _map_crm_estado(
             return "PAGO_APROBADO"
         if latest_payment.estado_pago in ("PENDING", "PENDIENTE_REVISION"):
             return "COMPROBANTE_SUBIDO"
+    if sol.estado == EstadoSolicitudActualizacionEnum.RECHAZADO:
+        return "RECHAZADA" if sol.proveedor_id else ("OBSERVADA" if sol.motivo_rechazo else "RECHAZADA")
+    if sol.estado == EstadoSolicitudActualizacionEnum.APROBADO:
+        if not seg or seg.get("crm_estado") in {"OBSERVADA", "CORREGIDA", "EN_REVISION", "RECIBIDA"}:
+            return "APROBADA_DOCUMENTAL"
     if seg and seg.get("crm_estado"):
         return str(seg["crm_estado"])
-    if sol.estado == EstadoSolicitudActualizacionEnum.APROBADO:
-        return "APROBADA_DOCUMENTAL"
-    if sol.estado == EstadoSolicitudActualizacionEnum.RECHAZADO:
-        return "OBSERVADA" if sol.motivo_rechazo else "RECHAZADA"
     return "EN_REVISION"
 
 
@@ -139,7 +141,7 @@ def _serialize_crm_solicitud(
     cli = sol.cliente
     base_campos = _derive_base_campos(sol)
     saved_campos = seg.get("campos_json") if seg else None
-    if isinstance(saved_campos, list) and saved_campos:
+    if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE and isinstance(saved_campos, list) and saved_campos:
         saved_by_id = {c["id"]: c for c in saved_campos if isinstance(c, dict) and "id" in c}
         merged_campos = []
         for base in base_campos:
@@ -332,14 +334,17 @@ def revisar_campos_crm(
         db.query(SolicitudActualizacionIdentidad)
         .options(joinedload(SolicitudActualizacionIdentidad.documentos), joinedload(SolicitudActualizacionIdentidad.proveedor))
         .filter(SolicitudActualizacionIdentidad.id == solicitud_id)
+        .with_for_update(of=SolicitudActualizacionIdentidad)
         .first()
     )
     if not sol:
         raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+    if sol.estado != EstadoSolicitudActualizacionEnum.PENDIENTE:
+        raise HTTPException(status_code=409, detail="La solicitud ya fue procesada.")
 
     base_campos = _derive_base_campos(sol)
     seg = db.execute(
-        text("SELECT id, crm_estado, historial_json FROM crm_solicitud_seguimiento WHERE solicitud_id = :sid"),
+        text("SELECT id, crm_estado, historial_json, campos_json FROM crm_solicitud_seguimiento WHERE solicitud_id = :sid"),
         {"sid": solicitud_id},
     ).mappings().first()
     prev_state = seg["crm_estado"] if seg else "EN_REVISION"
@@ -381,11 +386,14 @@ def revisar_campos_crm(
             detail="Marca al menos un campo como OBSERVADO para emitir observaciones.",
         )
 
+    if seg and prev_state == 'OBSERVADA' and seg['campos_json'] == updated_campos:
+        return {'ok': True, 'crm_estado': prev_state, 'campos': updated_campos, 'historial': historial}
+
     new_state = "OBSERVADA"
     summary_reason = "; ".join(observed_reasons)
     historial.append(
         {
-            "id": f"HIST-{int(datetime.now().timestamp() * 1000)}",
+            "id": f"HIST-{uuid4()}",
             "fecha": datetime.now().isoformat(),
             "responsable": admin.email,
             "rol": ",".join(r.rol.value for r in admin.roles if r.activo) or "SOPORTE_VENTAS",
@@ -396,8 +404,7 @@ def revisar_campos_crm(
         }
     )
 
-    if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE:
-        sol.motivo_rechazo = summary_reason[:500]
+    sol.motivo_rechazo = summary_reason[:500]
 
     db.execute(
         text(
@@ -430,17 +437,18 @@ def revisar_campos_crm(
         registro_id=solicitud_id,
         request=request,
     )
-    db.commit()
-
     if sol.proveedor:
-        background_tasks.add_task(
-            send_business_registration_email, sol.proveedor.usuario.email, "observed", solicitud_id,
+        enqueue_business_email(
+            db, sol.proveedor.usuario_id, sol.proveedor.usuario.email, "observed", solicitud_id,
+            revision=historial[-1]['id'],
             details=tuple(
                 (correction_email_label(item["etiqueta"]), item["motivoObservacion"])
                 for item in updated_campos
                 if item["estado"] == "OBSERVADO"
             ),
         )
+
+    db.commit()
 
     target_uid = sol.proveedor.usuario_id if sol.proveedor else (sol.cliente.usuario_id if sol.cliente else None)
     if target_uid:

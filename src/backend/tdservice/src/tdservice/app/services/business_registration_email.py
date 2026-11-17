@@ -128,7 +128,7 @@ def _portal_link(section: str) -> str:
 
 def send_business_registration_email(
     recipient: str, event: BusinessEmailEvent, request_id: int | None = None,
-    *, details: tuple[tuple[str, str], ...] = (),
+    *, details: tuple[tuple[str, str], ...] = (), _sender=None,
 ) -> bool:
     title, message, button, section = _MESSAGES[event]
     url = _portal_link(section)
@@ -162,7 +162,7 @@ def send_business_registration_email(
 </div>
 """
     try:
-        sent = EmailService().send_plain_email(
+        sent = (_sender or EmailService()).send_plain_email(
             to_email=recipient,
             subject=f"tienda bolsillo | {title}",
             text_body=text_body,
@@ -173,5 +173,7 @@ def send_business_registration_email(
             logger.warning("Correo de Mi Negocio no aceptado (evento=%s, solicitud=%s)", event, request_id)
         return sent
     except Exception:
+        if _sender is not None:
+            raise
         logger.warning("Falló el correo de Mi Negocio (evento=%s, solicitud=%s)", event, request_id)
         return False
