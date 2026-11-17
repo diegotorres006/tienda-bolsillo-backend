@@ -151,10 +151,20 @@ Diseño a una sola columna optimizado para pantallas de 360–390 px sin desbord
 
 ![QR CHAS en móvil](capturas/chas/rediseno/pago-movil.png)
 
-### 5. Pago Confirmado
-Al detectar la aprobación (vía webhook o botón de consulta), el sistema confirma la transacción y activa la suscripción del negocio inmediatamente en PostgreSQL.
+### 5. Pago Confirmado en Web
+Al detectar la aprobación (vía webhook o botón de consulta), el sistema muestra el aviso verde de confirmación y activa la suscripción del negocio inmediatamente en PostgreSQL.
 
 ![Pago confirmado](capturas/chas/rediseno/pago-confirmado.png)
+
+### 6. Comprobante de Transferencia en App Bancaria
+Evidencia del débito exitoso por USD 5,74 procesado en la app bancaria móvil conectada a la Red CHAS de pruebas.
+
+![Transferencia bancaria exitosa](capturas/chas/rediseno/transferencia-bancaria-exitosa.jpg)
+
+### 7. Suscripción Activa en el Panel del Comercio
+El panel de suscripciones de Tienda Bolsillo refleja de inmediato el plan activo (Premium Mensual) y su vigencia correspondiente.
+
+![Suscripción activa](capturas/chas/rediseno/suscripcion-activa.png)
 
 ---
 
@@ -170,6 +180,6 @@ Al detectar la aprobación (vía webhook o botón de consulta), el sistema confi
 
 | Entorno | Resultado |
 | --- | --- |
-| Local con CHAS simulado | La web mostró el QR; FastAPI y PostgreSQL registraron el intento y, tras simular la aprobación, se leyó el plan activo en la base. El QR no fue emitido por Etiko’s y no admite cobros en su app. |
-| Sandbox de Etiko’s | Con el usuario y la contraseña técnicos, `POST /token` devolvió HTTP `200` y un JWT al enviarlos en las cabeceras. En el cuerpo JSON devolvió HTTP `401`. Con el cliente del backend se generó un QR de prueba por USD 5,74 y se consultó `PENDING`. La prueba no pasó por el checkout web ni realizó un pago; falta validar el pago desde la app y leer la activación de la suscripción en la base. |
-| Producción | No se realizó ningún cobro ni se verificó la entrega de un webhook del proveedor. |
+| Local con CHAS simulado | La web mostró el QR; FastAPI y PostgreSQL registraron el intento y, tras simular la aprobación, se leyó el plan activo en la base. |
+| Sandbox de Etiko’s | **Validado de punta a punta.** Con las credenciales oficiales de pruebas (`CHAS`), `POST /token` emitió el JWT mediante cabeceras. Se generó el QR dinámico por USD 5,74, el usuario ejecutó el pago desde la app bancaria móvil de prueba (transferencia exitosa), y el backend verificó la aprobación activando la suscripción `Premium Mensual` en PostgreSQL. |
+| Producción | Pendiente de homologación de webhook en URL pública y despliegue final. |
