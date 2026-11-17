@@ -13,6 +13,11 @@ from tdservice.app.core.database import SessionLocal
 from tdservice.app.models.PagoChas import PagoChas
 from tdservice.app.models.Suscripcion import HistorialPago
 from tdservice.app.services.chas_service import ChasError, ChasService
+from tdservice.app.services.subscription_notifications import (
+    dispatch_post_commit_push,
+    queue_payment_confirmed_notification,
+    queue_payment_status_notification,
+)
 from tdservice.app.utils.launch_bonus import confirm_local_payment
 
 logger = logging.getLogger(__name__)
@@ -71,6 +76,7 @@ async def refresh_payment(db: Session, reference: UUID, force: bool = False) -> 
     payment = db.execute(select(PagoChas).where(
         PagoChas.referencia == reference,
     ).with_for_update().execution_options(populate_existing=True)).scalar_one()
+    notif_payload = None
     if (
         payment.estado == "PENDING" and state != "PENDING"
         or payment.estado == "APPROVED" and state == "REFUNDED"
@@ -81,10 +87,13 @@ async def refresh_payment(db: Session, reference: UUID, force: bool = False) -> 
         ).with_for_update()).scalar_one()
         if state == "APPROVED":
             confirm_local_payment(db, history.id, history.suscripcion.proveedor_id)
+            notif_payload = queue_payment_confirmed_notification(db, history.id)
         else:
             history.estado_pago = state
             if state == "REFUNDED":
                 logger.warning("CHAS refund needs subscription review: reference=%s", reference)
+            if state in ("REJECTED", "REFUNDED"):
+                notif_payload = queue_payment_status_notification(db, history.id, state)
         payment.estado = state
         payment.qr_base64 = None
     if state != "PENDING" and payment.notified_at == notified_at:
@@ -94,6 +103,7 @@ async def refresh_payment(db: Session, reference: UUID, force: bool = False) -> 
     if payment.estado == "PENDING" and payment.expires_at and payment.expires_at + timedelta(hours=1) <= now:
         payment.next_check_at = now + timedelta(minutes=15)
     db.commit()
+    dispatch_post_commit_push(notif_payload)
     return payment
 
 

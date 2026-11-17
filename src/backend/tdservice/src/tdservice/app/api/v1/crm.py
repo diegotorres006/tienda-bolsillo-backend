@@ -34,6 +34,11 @@ from tdservice.app.services.identity_update_service import (
 )
 from tdservice.app.services.notificacion_service import NotificacionService
 from tdservice.app.utils.audit_log import record_audit_log
+from tdservice.app.services.subscription_notifications import (
+    dispatch_post_commit_push,
+    queue_payment_confirmed_notification,
+    queue_payment_status_notification,
+)
 from tdservice.app.utils.launch_bonus import confirm_local_payment
 
 logger = logging.getLogger(__name__)
@@ -538,6 +543,7 @@ def aprobar_pago_crm(
     historial = db.query(HistorialPago).filter(HistorialPago.id == pago_id).with_for_update().first()
     if not historial or not historial.suscripcion:
         raise HTTPException(status_code=404, detail="Pago no encontrado")
+    was_approved = historial.estado_pago == "APPROVED"
     proveedor_id = historial.suscripcion.proveedor_id
     try:
         result = confirm_local_payment(db, historial.id, proveedor_id)
@@ -549,6 +555,7 @@ def aprobar_pago_crm(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     historial.transaccion_id_deuna = body.transaccion_confirmada.strip()
+    notif_payload = None if was_approved else queue_payment_confirmed_notification(db, historial.id)
     record_audit_log(
         db,
         usuario_id=admin.id,
@@ -558,6 +565,7 @@ def aprobar_pago_crm(
         request=request,
     )
     db.commit()
+    dispatch_post_commit_push(notif_payload)
     return {"ok": True, "pago_id": pago_id, **result}
 
 
@@ -575,7 +583,11 @@ def rechazar_pago_crm(
     if historial.estado_pago == "APPROVED":
         raise HTTPException(status_code=409, detail="No se puede rechazar un pago ya aprobado")
 
+    was_rejected = historial.estado_pago == "REJECTED"
     historial.estado_pago = "REJECTED"
+    notif_payload = None if was_rejected else queue_payment_status_notification(
+        db, historial.id, "REJECTED", reason=body.motivo
+    )
     record_audit_log(
         db,
         usuario_id=admin.id,
@@ -585,4 +597,5 @@ def rechazar_pago_crm(
         request=request,
     )
     db.commit()
+    dispatch_post_commit_push(notif_payload)
     return {"ok": True, "pago_id": pago_id, "estado_pago": "REJECTED"}
