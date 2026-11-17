@@ -225,20 +225,27 @@ async def admin_get_historial(
     _: object = Depends(require_permission("suscripciones", AccionCLAD.LISTAR)),
 ):
     # Obtenemos el historial de pagos ordenado por los mas recientes
+    from tdservice.app.models.PagoTarjeta import PagoTarjeta
     historial = (
-        db.query(HistorialPago, PagoChas.referencia)
+        db.query(HistorialPago, PagoChas.referencia, PagoTarjeta.referencia)
         .outerjoin(PagoChas, PagoChas.historial_id == HistorialPago.id)
+        .outerjoin(PagoTarjeta, PagoTarjeta.historial_id == HistorialPago.id)
         .order_by(HistorialPago.created_at.desc())
         .all()
     )
     resultado = []
-    for h, chas_reference in historial:
+    for h, chas_reference, card_reference in historial:
         proveedor_nombre = "Desconocido"
         if h.suscripcion and h.suscripcion.proveedor:
             proveedor_nombre = h.suscripcion.proveedor.nombre_comercial or f"Proveedor {h.suscripcion.proveedor.id}"
         
+        tx_id = (
+            f"CHAS-{chas_reference}" if chas_reference
+            else f"CARD-{card_reference}" if card_reference
+            else h.transaccion_id_deuna or "Desconocido"
+        )
         resultado.append(AdminHistorialItem(
-            transaccion_id=f"CHAS-{chas_reference}" if chas_reference else h.transaccion_id_deuna or "Desconocido",
+            transaccion_id=tx_id,
             proveedor_nombre=proveedor_nombre,
             monto=h.monto,
             estado_pago=h.estado_pago,

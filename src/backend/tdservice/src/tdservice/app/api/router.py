@@ -39,6 +39,7 @@ from tdservice.app.api.v1.moderacion import router as moderacion_router
 from tdservice.app.api.v1.notifications import router as notifications_router
 from tdservice.app.api.v1.offers import router as offers_router
 from tdservice.app.api.v1.chas import router as chas_router
+from tdservice.app.api.v1.tarjeta import router as tarjeta_router
 from tdservice.app.api.v1.pagos import router as pagos_router
 from tdservice.app.api.v1.parametros_sistema import router as parametros_sistema_router
 from tdservice.app.api.v1.phones import router as phones_router
@@ -96,6 +97,7 @@ router_v1.include_router(metricas_proveedor_router)
 router_v1.include_router(banners_router)
 router_v1.include_router(pagos_router)
 router_v1.include_router(chas_router)
+router_v1.include_router(tarjeta_router)
 router_v1.include_router(parametros_sistema_router)
 router_v1.include_router(transfers_router)
 router_v1.include_router(health_router)
