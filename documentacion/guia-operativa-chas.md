@@ -2,28 +2,32 @@
 
 CHAS es una opción de cobro por QR dinámico para las suscripciones de comercios en la web de Tienda Bolsillo. Al habilitar CHAS, el comercio selecciona su plan y accede a una pantalla dedicada donde puede elegir **Pagar con QR CHAS** o continuar con el método habitual. La app móvil nativa y los pedidos de clientes finales quedan fuera de esta integración.
 
+**Estado de entrega:** el checkout y la conciliación por consulta se validaron en el sandbox de Etiko’s. Falta verificar la entrega del webhook del proveedor en un entorno público de pruebas antes de habilitar cobros en producción.
+
 ---
 
 ## 1. Arquitectura y Endpoints
 
-La integración desacopla los endpoints locales de la comunicación directa con la pasarela de pagos Red CHAS (etikos).
+La integración usa [Chas — Red de pagos de Etiko’s](https://www.chas.com.ec/etikos/) para cobrar suscripciones web mediante QR dinámico. El frontend se comunica con el backend de Tienda Bolsillo; solo el backend contacta al proveedor.
 
 ### Endpoints locales (`/api/pagos/chas`)
 
 | Método | Endpoint | Descripción |
 | --- | --- | --- |
-| `GET` | `/api/pagos/chas/disponible` | Indica si el backend tiene credenciales válidas y cobros activos (`CHAS_CHECKOUT_ENABLED=1`). |
-| `POST` | `/api/pagos/chas/checkout` | Crea la orden, registra el intento en PostgreSQL e interactúa con etikos para devolver el QR dinámico en Base64. |
-| `POST` | `/api/pagos/chas/verify` | Permite al comercio consultar y conciliar el estado de su pago mediante polling manual o automático. |
-| `POST` | `/api/pagos/chas/webhook` | Receptor de eventos asíncronos de etikos protegido por cabecera `api-key`. Marca el pago para verificación autorizada. |
+| `GET` | `/api/pagos/chas/disponible` | Indica si los cobros están habilitados y la configuración local está presente. Un resultado positivo no prueba la autenticación con CHAS. |
+| `POST` | `/api/pagos/chas/checkout` | Crea o recupera la orden del local. Registra el intento en PostgreSQL y devuelve el QR dinámico de Etiko’s cuando está disponible. |
+| `POST` | `/api/pagos/chas/verify` | Verifica los permisos sobre el local y concilia el pago. La web usa esta ruta para la consulta periódica y para el botón de consulta. |
+| `POST` | `/api/pagos/chas/webhook` | Recibe eventos de Etiko’s, valida la cabecera `api-key` y marca la orden para verificación. |
 
-### Endpoints externos de Red CHAS (etikos v1.0)
+### Endpoints de la API de Red CHAS (v1.0)
 
 | Endpoint | Uso |
 | --- | --- |
-| `POST /token` | Autenticación con `username` y `password` en JSON para obtener JWT. |
+| `POST /token` | Autenticación con `username` y `password` en las cabeceras HTTP y un cuerpo JSON vacío (`{}`) para obtener JWT. |
 | `POST /request` | Solicitud de orden dinámica (`type: "dynamic"`, `mode: "qr"`, `expirationTime: 900`). Devuelve QR Base64. |
-| `POST /status` | Consulta autorizada del estado de una orden (`PENDING`, `APPROVED`, `REJECTED`, `REFUNDED`). |
+| `POST /status` | Consulta el estado de la orden. El backend normaliza `REFUND` como `REFUNDED`. Para aprobar comprueba que coincidan la orden, la referencia interna y el monto. |
+
+`/request` y `/status` usan el JWT, `api-key` y `api-secret`. El usuario y la contraseña técnicos se envían solo a `/token`.
 
 ---
 
@@ -92,16 +96,16 @@ Content-Type: application/json
 | Estado | Significado y Comportamiento |
 | --- | --- |
 | `CREATING` | Transacción inicializada en BD local; en espera de respuesta de etikos `/request`. |
-| `PENDING` | Orden emitida con QR activo. Si el QR vence, aún se permite conciliar si el pago fue emitido a tiempo. |
+| `PENDING` | Orden emitida, aún sin confirmación. Si vence el QR, se oculta y la orden sigue pendiente hasta consultar su resultado; el vencimiento por sí solo no descarta un pago. |
 | `UNKNOWN` | Fallo de red durante la creación. **No se genera otro QR**: se debe conciliar con etikos usando la referencia interna. |
 | `APPROVED` | Pago confirmado con etikos. Se activa la suscripción del negocio en PostgreSQL. |
-| `REJECTED` | Pago denegado por la entidad bancaria o vencimiento sin cobro. |
+| `REJECTED` | CHAS confirmó el rechazo. |
 | `REFUNDED` | Pago reversado. Se registra la novedad contable sin retirar automáticamente la suscripción para auditoría. |
 
 ### Worker en segundo plano (`chas_reconciliation_worker`)
-- Se ejecuta cada **15 segundos** de forma continua.
-- Barre órdenes en `PENDING` cuyo `next_check_at <= NOW()`.
-- Implementa un reclamo preventivo de **30 segundos** por intento para evitar colisiones entre el webhook, el polling del frontend y el worker.
+- Con los procesos en segundo plano habilitados, el worker revisa cada **15 segundos** las órdenes elegibles cuyo `next_check_at` ya pasó. También revisa órdenes aprobadas cuando reciben una notificación.
+- El worker programa la siguiente consulta antes de llamar a Etiko’s. El endpoint autenticado `/verify` fuerza una consulta sin esperar esa programación; lo usan tanto el botón manual como la consulta periódica de la web. Antes de producción, verifica concurrencia y límites del proveedor con ambos canales activos.
+- El simulador y el sandbox deben usar bases separadas. En una prueba, el worker del simulador tomó órdenes del sandbox cuando ambos compartían PostgreSQL; al detener el simulador, la misma orden se concilió sin otro cobro.
 
 ---
 
@@ -112,56 +116,77 @@ Crea las tablas:
 - `pagos_chas`: Referencia UUID, orden externa (`order_id`), estado, QR en Base64, fechas de vencimiento y próximo chequeo (`next_check_at`).
 - `solicitudes_pago_chas`: Garantiza idempotencia asociando la clave de checkout del cliente (`request_id`) a la referencia activa.
 
-### Variables en `staging.env` / Producción
+### Variables del backend
+
+Usa `src/backend/tdservice/staging.example.env` como plantilla. Este ejemplo es **solo para sandbox**:
+
 ```ini
-CHAS_CHECKOUT_ENABLED=0   # Cambiar a 1 una vez concluidas las pruebas de sandbox
+CHAS_CHECKOUT_ENABLED=0
 CHAS_BASE_URL=https://pruebas.chas.com.ec/qr
-CHAS_USERNAME=            # Usuario entregado por etikos
-CHAS_PASSWORD=            # Clave entregada por etikos
-CHAS_API_KEY=             # API Key entregada por etikos
-CHAS_API_SECRET=          # API Secret entregado por etikos
-CHAS_SALE_POINT_ID=       # ID de punto de venta asignado
-CHAS_SERVICE_ID=          # ID de servicio asignado
-CHAS_WEBHOOK_KEY=         # Secreto compartido para validar el header api-key del webhook
+CHAS_USERNAME=
+CHAS_PASSWORD=
+CHAS_API_KEY=
+CHAS_API_SECRET=
+CHAS_SALE_POINT_ID=
+CHAS_SERVICE_ID=
+CHAS_WEBHOOK_KEY=
 ```
+
+Completa los valores en el servidor o gestor de secretos, nunca en Git ni en variables públicas del frontend. `CHAS_SALE_POINT_ID` y `CHAS_SERVICE_ID` son los identificadores del comercio asignados para ese entorno. `CHAS_WEBHOOK_KEY` es un secreto acordado para la notificación y no debe reutilizar el secreto de la API. Habilita `CHAS_CHECKOUT_ENABLED=1` solo en el entorno que estés validando. Para producción, usa la URL, los identificadores y las credenciales que Etiko’s confirme para producción.
 
 ---
 
-## 5. Flujo Visual del Comercio (Interfaz Rediseñada)
+## 5. Evidencia de una sola orden
 
-La interfaz web fue rediseñada para adaptarse a la identidad visual de Tienda Bolsillo (paleta neutra con acentos rojos institucionales, tarjetas de planes independientes y separación del flujo de cobro).
+**Sandbox de Etiko’s · 17 de noviembre de 2026 · Premium mensual · USD 5,74 con IVA.**
 
-### 1. Planes y Precios
-Las tarjetas presentan los precios base (+ IVA) con sus respectivas insignias promocionales y el botón principal rojo «Seleccionar plan».
+La base de pruebas partió sin órdenes. La referencia interna del checkout fue `f5959601…`. El comprobante de la app y la confirmación de Etiko’s coinciden en monto y hora: **11:19:06 de Ecuador**. La web recibió el resultado por consulta y mostró la confirmación. PostgreSQL registró **una sola orden**, con pago e historial en `APPROVED` y Premium mensual en `ACTIVA` hasta el **17/03/2027**.
 
-![Planes y precios](capturas/chas/rediseno/planes-escritorio.png)
+1. Selección de Premium mensual y del método CHAS.
 
-### 2. Selección del Método de Pago
-Al elegir un plan, el comercio visualiza el resumen con el total calculado con IVA ($5.74) y las opciones disponibles, destacando **Pagar con QR CHAS** en rojo y acciones secundarias neutras.
+   ![Selección de Premium mensual y opción Pagar con QR CHAS](capturas/chas/validacion-una-orden-2026-11-17/01-seleccion-del-metodo.jpg)
 
-![Selección de método de pago](capturas/chas/rediseno/metodo-de-pago.png)
+2. QR dinámico de la misma orden, capturado antes del pago. La orden ya se aprobó; no uses la captura para pagar.
 
-### 3. QR Dinámico en Escritorio
-Presenta el resumen del importe, la referencia interna y el código QR dinámico listo para ser escaneado con la app bancaria, junto al temporizador de expiración (15 minutos) y el botón de consulta.
+   ![QR CHAS de sandbox por USD 5,74, antes de pagar](capturas/chas/validacion-una-orden-2026-11-17/02-qr-chas.jpg)
 
-![QR CHAS en escritorio](capturas/chas/rediseno/pago-escritorio.png)
+3. Comprobante de la transferencia en la app de pruebas.
 
-### 4. QR Dinámico en Vista Móvil (Responsive)
-Diseño a una sola columna optimizado para pantallas de 360–390 px sin desbordamiento horizontal.
+   ![Transferencia de prueba exitosa por USD 5,74](capturas/chas/validacion-una-orden-2026-11-17/03-comprobante-app.png)
 
-![QR CHAS en móvil](capturas/chas/rediseno/pago-movil.png)
+4. Confirmación del mismo pago en el checkout.
 
-### 5. Pago Confirmado
-Al detectar la aprobación (vía webhook o botón de consulta), el sistema confirma la transacción y activa la suscripción del negocio inmediatamente en PostgreSQL.
+   ![Pago confirmado en la web por USD 5,74](capturas/chas/validacion-una-orden-2026-11-17/04-pago-confirmado.jpg)
 
-![Pago confirmado](capturas/chas/rediseno/pago-confirmado.png)
+5. Premium mensual activo en Suscripciones.
+
+   ![Premium mensual activo hasta el 17 de marzo de 2027](capturas/chas/validacion-una-orden-2026-11-17/05-suscripcion-activa.jpg)
+
+Esta prueba no demuestra la entrega del webhook.
+
+### Incidencias observadas antes de la validación
+
+| Incidencia | Resultado y acción |
+| --- | --- |
+| HTTP `401` al autenticar | Enviar el usuario y la contraseña en el cuerpo JSON falló. En las cabeceras de `/token` con cuerpo `{}` se obtuvo el JWT. |
+| Código `-1` al escanear un QR vigente | La app de pruebas no pudo consultar la orden en la institución propietaria. Etiko’s pidió repetir la validación y un pago posterior se aprobó; el proveedor no confirmó la causa del error inicial. |
+| Orden aprobada en Etiko’s y pendiente localmente | El simulador y el sandbox compartían la base de pruebas. Después de detener el simulador, se concilió la orden original sin volver a pagar. La validación documentada arriba usó una base separada. |
 
 ---
 
 ## 6. Procedimiento de Puesta en Marcha
 
-1. **Aplicar la migración 120** en la base de datos PostgreSQL de destino (`database/migrations/120_chas_subscription_payments.sql`).
-2. **Configurar las variables de entorno** en el servidor de backend y mantener `CHAS_CHECKOUT_ENABLED=0` mientras se realizan las pruebas de homologación.
-3. **Proveer a etikos la URL de Webhook pública** (`https://<dominio>/api/pagos/chas/webhook`) con la cabecera acordada.
-4. **Ejecutar una prueba completa en Sandbox**: autenticación, generación de QR, escaneo desde la app bancaria de prueba y verificación de cobro.
-5. **Activar en producción**: configurar `CHAS_CHECKOUT_ENABLED=1` en el backend y compilar el frontend con `NEXT_PUBLIC_CHAS_CHECKOUT_ENABLED=1`.
+1. **Preparar el ambiente de pruebas.** Aplica `database/migrations/120_chas_subscription_payments.sql` a la base de destino y separa esa base de la del simulador. Mantén desactivados los cobros en producción durante la homologación.
+2. **Registrar un webhook HTTPS de pruebas.** Entrega a Etiko’s la URL pública `https://<dominio-de-pruebas>/api/pagos/chas/webhook` y acuerda la cabecera `api-key` por un canal seguro. Deja activos los procesos de conciliación.
+3. **Probar la notificación real.** Genera y paga una orden de sandbox, sin pulsar **Consultar estado del pago**. Comprueba la recepción del aviso en el backend y que, tras consultar `/status`, la orden y el historial pasan a `APPROVED` y la suscripción se activa una sola vez. La consulta periódica de la web también puede conciliar: verifica la recepción del webhook por separado.
+4. **Preparar y habilitar producción solo tras la validación.** Configura la migración, las credenciales e identificadores de producción, el webhook registrado y los IDs Premium de la base de destino. Después de aprobar el despliegue, activa `CHAS_CHECKOUT_ENABLED=1` en el backend y compila el frontend de destino con `NEXT_PUBLIC_CHAS_CHECKOUT_ENABLED=1`.
+5. **Pausar cobros nuevos si hay una incidencia.** Desactiva ambos indicadores. Conserva la migración, el webhook y los procesos de conciliación mientras existan órdenes pendientes.
+
+### Estado de la validación
+
+| Entorno | Resultado |
+| --- | --- |
+| Local con CHAS simulado | La web mostró el QR; FastAPI y PostgreSQL registraron el intento y, tras simular la aprobación, se leyó el plan activo en la base. |
+| Sandbox de Etiko’s — 17/11/2026 | Se repitió la prueba con una base aislada: una orden mensual por USD 5,74, aprobada en Etiko’s, confirmada en la web y con Premium activo en PostgreSQL. Véase la evidencia de la sección 5. |
+| Webhook público | Pendiente de verificar una entrega real de Etiko’s y su conciliación sin depender del navegador. |
+| Producción | No habilitada en estas pruebas. Requiere homologación del webhook, configuración propia y aprobación del despliegue. |

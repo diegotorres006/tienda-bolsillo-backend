@@ -18,6 +18,16 @@ ChasError, ChasService, verified_status = module.ChasError, module.ChasService, 
 
 
 class ChasServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejects_invalid_auth_header_before_transport(self):
+        service = ChasService("https://test.invalid/qr", "u", "dummy\nvalue", "key", "secret", 1, 2)
+
+        def handler(_request):
+            self.fail("Invalid credential must not reach the transport")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaisesRegex(ChasError, "^Invalid CHAS authentication credentials$"):
+                await service.create(client, uuid4(), Decimal("5.74"))
+
     async def test_create_uses_fixed_amount_and_correlates_remote_response(self):
         ref = uuid4()
         qr = base64.b64encode(b"\x89PNG\r\n\x1a\nmock").decode()
@@ -26,11 +36,15 @@ class ChasServiceTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             calls.append(request.url.path)
             if request.url.path == "/qr/token":
-                self.assertEqual(json.loads(request.content), {"username": "u", "password": "p"})
+                self.assertEqual(json.loads(request.content), {})
+                self.assertEqual(request.headers["username"], "u")
+                self.assertEqual(request.headers["password"], "p")
                 return httpx.Response(200, json={"token": "example", "statusCode": 200})
             self.assertEqual(request.headers["Authorization"], "Bearer example")
             self.assertEqual(request.headers["api-key"], "key")
             self.assertEqual(request.headers["api-secret"], "secret")
+            self.assertNotIn("username", request.headers)
+            self.assertNotIn("password", request.headers)
             self.assertEqual(json.loads(request.content), {
                 "type": "dynamic", "mode": "qr", "amount": 5.74,
                 "purpose": "Suscripcion Tienda Bolsillo", "expirationTime": 900,
