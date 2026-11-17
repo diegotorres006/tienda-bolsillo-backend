@@ -164,7 +164,7 @@ async def verify(
         resolve_subscription_local(db, provider.id, payment.historial.suscripcion.local_id, user.local_operado_id)
     except PermissionError as exc:
         raise HTTPException(404, "No se encontró el pago.") from exc
-    return checkout_response(await refresh_payment(db, request.transaction_ref))
+    return checkout_response(await refresh_payment(db, request.transaction_ref, force=True))
 
 
 @router.post("/webhook", status_code=202)

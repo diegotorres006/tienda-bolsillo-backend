@@ -39,14 +39,20 @@ def new_checkouts_enabled() -> bool:
     return os.getenv("CHAS_CHECKOUT_ENABLED") == "1" and bool(os.getenv("CHAS_WEBHOOK_KEY"))
 
 
-async def refresh_payment(db: Session, reference: UUID) -> PagoChas:
+async def refresh_payment(db: Session, reference: UUID, force: bool = False) -> PagoChas:
     # Commit a short claim before network access so browser polling, worker and
     # webhook cannot drive concurrent status requests for the same payment.
     now = datetime.now(UTC)
+    conditions = [
+        PagoChas.referencia == reference,
+        eligible_for_status(),
+        PagoChas.order_id.is_not(None),
+    ]
+    if not force:
+        conditions.append(PagoChas.next_check_at <= now)
     claimed = db.execute(update(PagoChas).where(
-        PagoChas.referencia == reference, eligible_for_status(),
-        PagoChas.order_id.is_not(None), PagoChas.next_check_at <= now,
-    ).values(next_check_at=now + timedelta(seconds=30))).rowcount
+        *conditions
+    ).values(next_check_at=now + timedelta(seconds=15))).rowcount
     db.commit()
     payment = db.get(PagoChas, reference)
     service = chas_client() if claimed else None
