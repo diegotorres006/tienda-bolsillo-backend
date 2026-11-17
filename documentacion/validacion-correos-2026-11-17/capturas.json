@@ -1,0 +1,13 @@
+{
+  "screenshots": [
+    "01-aviso-sesion-cerrada",
+    "02-aviso-cuenta-correcta",
+    "03-aviso-otra-cuenta",
+    "04-aviso-vencido"
+  ],
+  "frontend": "real",
+  "api": "real",
+  "database": "PostgreSQL local descartable",
+  "smtp": "simulado; sin nuevos envios externos",
+  "credentials": "fuera de capturas y reporte"
+}

@@ -246,7 +246,7 @@ class BusinessEmailVerificationService:
                     rec.delivery_error = error_msg
                     session.commit()
         except Exception:
-            logger.debug("No se pudo registrar delivery_status para %s", email, exc_info=True)
+            logger.debug("No se pudo registrar el resultado de entrega de la verificación")
 
     def _dispatch_email_background(self, email: str, code: str, bind=None) -> None:
         email_service = self._get_email_service()
@@ -260,10 +260,7 @@ class BusinessEmailVerificationService:
                     expires_in_minutes=CODE_EXPIRE_MINUTES,
                 )
                 if sent is False:
-                    logger.warning(
-                        "El proveedor de correo rechazó el envío en segundo plano a %s",
-                        email,
-                    )
+                    logger.warning("El proveedor rechazó el envío de verificación en segundo plano")
                     self._record_delivery_outcome(
                         bind,
                         email,
@@ -273,10 +270,7 @@ class BusinessEmailVerificationService:
                 else:
                     self._record_delivery_outcome(bind, email, "sent", None)
             except Exception:
-                logger.exception(
-                    "Error enviando correo de verificación de negocio en segundo plano a %s",
-                    email,
-                )
+                logger.warning("No se pudo completar el envío de verificación en segundo plano")
                 self._record_delivery_outcome(
                     bind,
                     email,

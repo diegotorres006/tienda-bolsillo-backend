@@ -9,9 +9,17 @@ from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox as Noti
 from tdservice.app.services.business_email_outbox import retry_business_email
 
 router=APIRouter(prefix='/email-notices', tags=['Historial de correos'])
-def serialize(row):
+def serialize(row, private=False):
     return dict(id=row.id,event=row.event,solicitud_id=row.solicitud_id,status=row.status,
-        attempts=row.attempts,provider_id=row.provider_id,created_at=row.created_at,updated_at=row.updated_at)
+        attempts=row.attempts if private else [{k:a[k] for k in ("at","outcome") if k in a} for a in row.attempts],provider_id=row.provider_id,created_at=row.created_at,updated_at=row.updated_at)
+
+class ResolveNotice(BaseModel):
+    reference: str=Field(min_length=20,max_length=2048)
+
+@router.post('/resolve')
+def resolve_email_notice(body: ResolveNotice, db: Session=Depends(get_db), user=Depends(get_current_user)):
+    from tdservice.app.services.email_notice_links import resolve_notice
+    return resolve_notice(db,body.reference,user.id)
 
 @router.get('/my')
 def own_notices(db: Session=Depends(get_db), user=Depends(get_current_user), limit: int=Query(50,ge=1,le=100)):
@@ -19,7 +27,7 @@ def own_notices(db: Session=Depends(get_db), user=Depends(get_current_user), lim
 
 @router.get('/admin')
 def admin_notices(db: Session=Depends(get_db), admin=Depends(require_permission('crm',AccionCLAD.LISTAR)), limit: int=Query(50,ge=1,le=100)):
-    return [serialize(row) for row in db.scalars(select(Notice).order_by(Notice.id.desc()).limit(limit))]
+    return [serialize(row,private=True) for row in db.scalars(select(Notice).order_by(Notice.id.desc()).limit(limit))]
 
 class RetryNotice(BaseModel):
     reason: str=Field(min_length=10,max_length=300)

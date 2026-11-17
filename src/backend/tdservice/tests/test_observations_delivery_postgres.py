@@ -33,6 +33,7 @@ class ObservationsDeliveryTests(unittest.TestCase):
                 u.roles=[UsuarioRol(rol=RolUsuarioEnum.ADMIN_PLATAFORMA if i==0 else RolUsuarioEnum.PROVEEDOR,activo=True)]
                 db.add(u);db.flush();self.uid.append(u.id)
                 self.headers.append({'Authorization':'Bearer '+create_access_token({'sub':str(u.id)})})
+                if i==1:self.owner_email=u.email
                 if i:
                     db.add(Proveedor(usuario_id=u.id,codigo_proveedor=f'QA-{run}-{i}',nombre_comercial=f'Negocio QA {i}',razon_social='Datos aprobados intactos'))
             db.flush()
@@ -136,7 +137,8 @@ class ObservationsDeliveryTests(unittest.TestCase):
         self.assertEqual(self.observe().status_code,200)
         with patch('requests.post',return_value=Mock(status_code=400)):
             dispatch_business_emails(200)
-        nid,status,_=self.notice();self.assertEqual(status,'failed')
+        nid,status,attempts=self.notice();self.assertEqual(status,'failed')
+        self.assertEqual(attempts[-1]['reason'],'provider_http_400')
         self.assertIsNotNone(self.own()[0]['correccion_pendiente'])
         body={'reason':'QA: configuración del remitente corregida'}
         self.assertEqual(self.client.post(f'/api/email-notices/admin/{nid}/retry',headers=self.headers[0],json=body).status_code,204)
@@ -190,16 +192,76 @@ class ObservationsDeliveryTests(unittest.TestCase):
         self.assertEqual(self.notice()[1],'sent')
         self.assertEqual(self.client.post(f'/api/email-notices/admin/{nid}/retry',headers=self.headers[0],json={'reason':'QA: no debe reenviar un aviso aceptado'}).status_code,409)
 
+    def test_notice_link_belongs_to_recipient_and_requires_session(self):
+        from tdservice.app.services.email_notice_links import notice_reference
+        from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
+        self.observe();nid,_,_=self.notice()
+        with self.Session() as db:reference=notice_reference(db.get(BusinessEmailOutbox,nid))
+        url='/api/email-notices/resolve';body={'reference':reference}
+        self.assertIn(self.client.post(url,json=body).status_code,(401,403))
+        own=self.client.post(url,json=body,headers=self.headers[1]);self.assertEqual(own.status_code,200,own.text)
+        self.assertEqual(own.json(),{'section':'solicitud','solicitud_id':self.sid,'event':'observed'})
+        other=self.client.post(url,json=body,headers=self.headers[2]);self.assertEqual(other.status_code,403)
+        self.assertNotIn(self.owner_email,other.text)
+        access=self.client.get('/api/identity-updates/my/provider',headers={'Authorization':'Bearer '+reference})
+        self.assertEqual(access.status_code,401)
+
+    def test_notice_link_expiration_tampering_and_missing_notice(self):
+        from tdservice.app.core.security import SECRET_KEY,ALGORITHM
+        from tdservice.app.services.email_notice_links import notice_reference
+        from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
+        from jose import jwt
+        self.observe();nid,_,_=self.notice()
+        with self.Session() as db:
+            row=db.get(BusinessEmailOutbox,nid);reference=notice_reference(row);key=row.event_key
+        expired=jwt.encode({'type':'email_notice','notice_id':nid,'event_key':key,'exp':int((datetime.now(UTC)-timedelta(seconds=1)).timestamp())},SECRET_KEY,algorithm=ALGORITHM)
+        missing=jwt.encode({'type':'email_notice','notice_id':nid+100000,'event_key':key,'exp':int((datetime.now(UTC)+timedelta(days=1)).timestamp())},SECRET_KEY,algorithm=ALGORITHM)
+        for token,code in ((expired,410),(reference[:-8]+'abcdefgh',400),(missing,404)):
+            with self.subTest(code=code):
+                r=self.client.post('/api/email-notices/resolve',headers=self.headers[1],json={'reference':token});self.assertEqual(r.status_code,code,r.text)
+
+    def test_notice_is_rendered_with_fragment_reference_not_credentials(self):
+        from tdservice.app.services.business_email_outbox import dispatch_business_emails
+        self.observe()
+        with patch('requests.post',return_value=Mock(status_code=200,json=lambda:{'data':{'succeeded':1}})) as send:
+            dispatch_business_emails(200)
+        payloads=[c.kwargs['json'] for c in send.call_args_list]
+        body=next(p['text_body'] for p in payloads if self.owner_email in p['to'])
+        self.assertIn('/#aviso/',body);self.assertNotIn('Bearer',body);self.assertNotIn('unusable-test-hash',body)
+
+    def test_unconfirmed_or_wrong_account_events_cannot_be_queued(self):
+        from tdservice.app.services.business_email_outbox import enqueue_business_email
+        from tdservice.app.models import Usuario
+        with self.Session() as db:
+            for recipient,event,sid in ((self.owner_email,'approved',self.sid),('different@example.invalid','request_received',self.sid),(self.owner_email,'observed',self.sid),(self.owner_email,'payment_confirmed',self.sid),(self.owner_email,'renewal_1_day',self.sid)):
+                with self.subTest(event=event,recipient=recipient):
+                    with self.assertRaises(ValueError):enqueue_business_email(db,self.uid[1],recipient,event,sid)
+            with self.assertRaises(ValueError):enqueue_business_email(db,self.uid[2],self.owner_email,'request_received',self.sid)
+            db.get(Usuario,self.uid[1]).email_verified=False
+            with self.assertRaises(ValueError):enqueue_business_email(db,self.uid[1],self.owner_email,'account_created')
+            db.rollback()
+
+    def test_approved_notice_is_queued_by_real_backend_approval(self):
+        from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
+        self.observe();self.assertEqual(self.correction().status_code,204)
+        response=self.client.post(f'/api/identity-updates/admin/{self.sid}/approve',headers=self.headers[0])
+        self.assertEqual(response.status_code,200,response.text);self.assertEqual(response.json()['estado'],'APROBADO')
+        with self.Session() as db:
+            notices=db.query(BusinessEmailOutbox).filter_by(solicitud_id=self.sid).all()
+            approved=[n for n in notices if n.event=='approved'];self.assertEqual(len(approved),1)
+            self.assertEqual(approved[0].recipient,self.owner_email)
+            self.assertNotIn('payment_confirmed',[n.event for n in notices])
+
     def test_queue_rollback_and_event_uniqueness(self):
         from tdservice.app.services.business_email_outbox import enqueue_business_email
         from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
         with self.Session() as db:
-            row=enqueue_business_email(db,self.uid[1],'qa@example.invalid','observed',self.sid,revision='rollback')
+            row=enqueue_business_email(db,self.uid[1],self.owner_email,'request_received',self.sid,revision='rollback')
             nid=row.id;db.rollback()
         with self.Session() as db:self.assertIsNone(db.get(BusinessEmailOutbox,nid))
         def queue(_):
             with self.Session() as db:
-                n=enqueue_business_email(db,self.uid[1],'qa@example.invalid','observed',self.sid,revision='concurrent');db.commit();return n.id
+                n=enqueue_business_email(db,self.uid[1],self.owner_email,'request_received',self.sid,revision='concurrent');db.commit();return n.id
         with ThreadPoolExecutor(2) as pool:ids=list(pool.map(queue,range(2)))
         self.assertEqual(ids[0],ids[1])
 

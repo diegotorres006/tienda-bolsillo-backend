@@ -9,7 +9,7 @@ source=os.environ['QA_SOURCE_DATABASE']
 assert source.startswith('tb_qa_') or source.startswith('tb_test_')
 database='tb_observations_'+str(int(time.time()))
 conn=dict(host='127.0.0.1',port=5432,user=cfg['DB_USER'],password=cfg['DB_PASSWORD'],connect_timeout=5)
-out=R/'backend/documentacion/validacion-observaciones-2026-11-16'
+out=Path(os.getenv('QA_REPORT_DIR',str(R/'backend/documentacion/validacion-observaciones-2026-11-16')))
 out.mkdir(parents=True,exist_ok=True)
 with psycopg.connect(**conn,dbname='postgres',autocommit=True) as admin:
     admin.execute(sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(database),sql.Identifier(source)))

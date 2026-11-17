@@ -119,7 +119,9 @@ def _portal_link(section: str) -> str:
     configured = os.getenv("BUSINESS_PORTAL_URL", default_url).strip()
     try:
         parsed = urlsplit(configured)
-        if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password:
+        environment=(os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").lower()
+        local_http=parsed.scheme=="http" and parsed.hostname in {"localhost","127.0.0.1","::1"} and environment in {"local","test","development","dev"}
+        if (parsed.scheme == "https" or local_http) and parsed.hostname and not parsed.username and not parsed.password:
             return parsed._replace(path=parsed.path.rstrip("/") + "/", query="", fragment=section).geturl()
     except ValueError:
         logger.warning("BUSINESS_PORTAL_URL inválida, se usará el portal predeterminado")
@@ -128,10 +130,10 @@ def _portal_link(section: str) -> str:
 
 def send_business_registration_email(
     recipient: str, event: BusinessEmailEvent, request_id: int | None = None,
-    *, details: tuple[tuple[str, str], ...] = (), _sender=None,
+    *, details: tuple[tuple[str, str], ...] = (), _sender=None, _notice_reference: str | None = None,
 ) -> bool:
     title, message, button, section = _MESSAGES[event]
-    url = _portal_link(section)
+    url = _portal_link("aviso/" + _notice_reference if _notice_reference else section)
     reference = f"Solicitud n.º {request_id}" if request_id is not None else ""
     instructions = "Si el enlace te pide iniciar sesión, abre Mi Negocio desde la aplicación." if section != "web/descargar-app" else ""
     footer = "Este correo es automático. Por favor, no respondas a este mensaje."

@@ -1,0 +1,21 @@
+{
+  "postgresql_integration": {
+    "tests": 17,
+    "passed": 17,
+    "failed": 0
+  },
+  "frontend": {
+    "tests": 33,
+    "passed": 33,
+    "failed": 0
+  },
+  "privacy_and_local_links": {
+    "tests": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "typescript": "passed",
+  "provider": "SMTP2GO simulated in current tests; no new external emails",
+  "branch": "rama-pasantes",
+  "production": "not deployed"
+}

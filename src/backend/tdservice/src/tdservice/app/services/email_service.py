@@ -33,8 +33,9 @@ def _logo_bytes() -> bytes:
 
 
 class DurableEmailError(Exception):
-    def __init__(self, outcome):
+    def __init__(self, outcome, reason=None):
         self.outcome = outcome
+        self.reason = reason
         super().__init__(outcome)
 
 
@@ -68,7 +69,7 @@ class EmailService(IEmailService):
         """Garantiza que un valor de configuración esté presente y sea string."""
         if not value:
             if getattr(self, "durable_delivery", False):
-                raise DurableEmailError("failed")
+                raise DurableEmailError("failed", "missing_configuration")
             raise SMTPEmailError(
                 f"Falta la configuración obligatoria: {field_name}. Verifica variables de entorno o config.json."
             )
@@ -147,7 +148,7 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            raise SMTPEmailError(f"Error al enviar email de reseteo: {e!s}")
+            raise SMTPEmailError("No se pudo enviar el correo de recuperación.") from None
 
     def send_verification_email(
         self, email: str, code: str, user_name: str | None = None,
@@ -207,8 +208,8 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            logger.error(f"Error al enviar email de verificación a {email}: {e!s}")
-            raise SMTPEmailError(f"Error al enviar email de verificación: {e!s}")
+            logger.error("No se pudo enviar el correo de verificación.")
+            raise SMTPEmailError("No se pudo enviar el correo de verificación.") from None
 
     def send_store_member_invitation_email(
         self, email: str, token: str, local_nombre: str, expiration_hours: int
@@ -218,7 +219,7 @@ class EmailService(IEmailService):
         HU-2a). El link lleva un token de activación, no un código -- lo abre
         quien va a operar el local, no el dueño que invitó.
         """
-        logger.info(f"Enviando invitación de sucursal a {email} para local={local_nombre}")
+        logger.info("Solicitando envío de invitación de sucursal")
         try:
             subject = f"Te invitaron a operar {local_nombre} en Tienda Bolsillo"
             html_body = self._build_store_invitation_email_body(
@@ -256,8 +257,8 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            logger.error(f"Error al enviar invitación de sucursal a {email}: {e!s}")
-            raise SMTPEmailError(f"Error al enviar invitación de sucursal: {e!s}")
+            logger.error("No se pudo enviar la invitación de sucursal.")
+            raise SMTPEmailError("No se pudo enviar la invitación de sucursal.") from None
 
     def _build_store_invitation_email_body(
         self, token: str, local_nombre: str, expiration_hours: int
@@ -601,19 +602,19 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     try:
                         response_data = response.json()
                     except ValueError:
-                        raise SMTPEmailError(f"Respuesta no válida del proveedor: {response.text}")
+                        raise SMTPEmailError("Respuesta no válida del proveedor de correo.") from None
 
                     # SMTP2GO responde con data.succeeded > 0 cuando hay éxito
                     succeeded = response_data.get("data", {}).get("succeeded", 0)
                     if succeeded and succeeded > 0:
-                        logger.info(f"✅ SMTP2GO aceptó el envío en intento {attempt}", extra={"provider_response": response_data})
+                        logger.info(f"✅ SMTP2GO aceptó el envío en intento {attempt}")
                         return True
                     else:
                         error_msg = response_data.get("data", {}).get("errors") or response_data
-                        logger.error(f"❌ SMTP2GO rechazó el envío en intento {attempt}", extra={"provider_response": response_data})
-                        raise SMTPEmailError(f"SMTP2GO rechazó el email: {error_msg}")
+                        logger.error(f"❌ SMTP2GO rechazó el envío en intento {attempt}")
+                        raise SMTPEmailError("SMTP2GO rechazó el envío de correo.")
                 else:
-                    logger.error(f"❌ Error HTTP {response.status_code} en intento {attempt}", extra={"status_code": response.status_code, "response_text": response.text})
+                    logger.error(f"❌ Error HTTP {response.status_code} en intento {attempt}", extra={"status_code": response.status_code})
                     
                     if response.status_code >= 500 and attempt < max_retries:
                         wait_time = 2 ** (attempt - 1)  # Backoff exponencial: 1s, 2s, 4s
@@ -621,10 +622,10 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                         time.sleep(wait_time)
                         continue
                     
-                    raise SMTPEmailError(f"Error HTTP {response.status_code}: {response.text}")
+                    raise SMTPEmailError(f"El proveedor de correo respondió HTTP {response.status_code}.")
                     
             except requests.exceptions.Timeout as e:
-                logger.warning(f"⏱️ Timeout en intento {attempt}/{max_retries}: {e!s}")
+                logger.warning("Tiempo de espera agotado en intento %s/%s",attempt,max_retries)
                 if attempt < max_retries:
                     wait_time = 2 ** (attempt - 1)
                     logger.warning(f"Esperando {wait_time}s antes del reintento {attempt + 1}...")
@@ -634,7 +635,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     raise SMTPEmailError(f"Timeout al conectar con SMTP2GO después de {max_retries} intentos")
                     
             except requests.exceptions.ConnectionError as e:
-                logger.warning(f"🔗 Error de conexión en intento {attempt}/{max_retries}: {e!s}")
+                logger.warning("Error de conexión en intento %s/%s",attempt,max_retries)
                 if attempt < max_retries:
                     wait_time = 2 ** (attempt - 1)
                     logger.warning(f"Esperando {wait_time}s antes del reintento {attempt + 1}...")
@@ -650,23 +651,23 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 "X-Smtp2go-Api-Key": self.api_key,
             }, timeout=30)
         except requests.exceptions.ConnectTimeout:
-            raise DurableEmailError("safe_retry") from None
+            raise DurableEmailError("safe_retry", "connect_timeout") from None
         except requests.exceptions.RequestException:
-            raise DurableEmailError("uncertain") from None
+            raise DurableEmailError("uncertain", "response_unknown") from None
         if response.status_code == 429:
-            raise DurableEmailError("safe_retry")
+            raise DurableEmailError("safe_retry", "rate_limited")
         if response.status_code >= 500:
-            raise DurableEmailError("uncertain")
+            raise DurableEmailError("uncertain", f"provider_http_{response.status_code}")
         if response.status_code != 200:
-            raise DurableEmailError("failed")
+            raise DurableEmailError("failed", f"provider_http_{response.status_code}")
         try:
             data = response.json().get("data", {})
         except (ValueError, AttributeError):
-            raise DurableEmailError("uncertain") from None
+            raise DurableEmailError("uncertain", "invalid_response") from None
         if data.get("succeeded", 0) > 0:
             self.last_provider_id = str(data.get("email_id") or "")[:200] or None
             return True
-        raise DurableEmailError("failed")
+        raise DurableEmailError("failed", "provider_rejected")
 
     def _send_gmail_smtp(
         self,
@@ -724,14 +725,14 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 server.ehlo()
                 server.login(username, password)
                 server.sendmail(from_email, [to_email], msg.as_string())
-            logger.info("Gmail SMTP aceptó el envío", extra={"to": to_email})
+            logger.info("Gmail SMTP aceptó el envío")
             return True
         except smtplib.SMTPAuthenticationError:
             raise SMTPEmailError("Autenticación SMTP fallida: verifica App Password y 2FA en Gmail")
         except smtplib.SMTPException as e:
-            raise SMTPEmailError(f"Error SMTP de Gmail: {e!s}")
+            raise SMTPEmailError("No se pudo completar el envío por SMTP.") from None
         except requests.exceptions.RequestException as e:
-            raise SMTPEmailError(f"Error en la solicitud HTTP: {e!s}")
+            raise SMTPEmailError("No se pudo completar la solicitud al proveedor de correo.") from None
 
 
     def send_plain_email(

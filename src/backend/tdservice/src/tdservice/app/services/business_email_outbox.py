@@ -15,6 +15,31 @@ def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str
     from tdservice.app.services.business_registration_email import _MESSAGES
     if event not in _MESSAGES:
         raise ValueError('Evento de correo desconocido')
+    from sqlalchemy import text
+    from tdservice.app.models.Usuario import Usuario
+    from tdservice.app.models.SolicitudActualizacion import SolicitudActualizacionIdentidad
+    enabled={'account_created','request_received','corrections_received','observed','rejected','approved','update_approved'}
+    if event not in enabled:
+        raise ValueError('Este evento todavía no tiene reglas de envío habilitadas')
+    db.flush()
+    user=db.get(Usuario,user_id)
+    if user is None or user.email.strip().lower()!=recipient.strip().lower():
+        raise ValueError('El destinatario no corresponde a la cuenta del evento')
+    if event=='account_created':
+        if not user.email_verified:
+            raise ValueError('El correo de la cuenta todavía no está verificado')
+    else:
+        request=db.get(SolicitudActualizacionIdentidad,request_id) if request_id is not None else None
+        if request is None or request.proveedor is None or request.proveedor.usuario_id!=user_id:
+            raise ValueError('La solicitud no corresponde a la cuenta del evento')
+        expected={'request_received':'PENDIENTE','corrections_received':'PENDIENTE','observed':'PENDIENTE',
+            'rejected':'RECHAZADO','approved':'APROBADO','update_approved':'APROBADO'}[event]
+        if request.estado.value!=expected or (event=='approved' and not request.es_registro_inicial):
+            raise ValueError('El estado confirmado no corresponde al aviso')
+        if event in ('observed','corrections_received'):
+            review=db.execute(text('SELECT crm_estado FROM crm_solicitud_seguimiento WHERE solicitud_id=:sid'),{'sid':request_id}).scalar()
+            if review!=('OBSERVADA' if event=='observed' else 'CORREGIDA'):
+                raise ValueError('La revisión no confirma el evento del aviso')
     key = hashlib.sha256(f'{user_id}:{event}:{request_id}:{revision}'.encode()).hexdigest()
     # The unique constraint also handles concurrent requests in separate workers.
     if db.bind.dialect.name == 'postgresql':
@@ -38,6 +63,7 @@ def _attempt(notice, outcome, *, actor=None, reason=None):
 def dispatch_business_emails(limit=20):
     from tdservice.app.services.business_registration_email import send_business_registration_email
     from tdservice.app.services.email_service import EmailService, DurableEmailError
+    from tdservice.app.services.email_notice_links import notice_reference
     now = datetime.now(UTC)
     with SessionLocal() as db:
         stale = db.scalars(select(Notice).where(Notice.status == 'sending',
@@ -60,12 +86,13 @@ def dispatch_business_emails(limit=20):
             sender.durable_delivery = True
             try:
                 sent = send_business_registration_email(notice.recipient, notice.event,
-                    notice.solicitud_id, details=tuple(map(tuple, notice.details)), _sender=sender)
+                    notice.solicitud_id, details=tuple(map(tuple, notice.details)), _sender=sender,
+                    _notice_reference=notice_reference(notice))
                 notice.status = 'sent' if sent else 'failed'
                 notice.provider_id = getattr(sender, 'last_provider_id', None)
                 _attempt(notice, notice.status)
             except DurableEmailError as exc:
-                _attempt(notice, exc.outcome)
+                _attempt(notice, exc.outcome, reason=exc.reason)
                 safe_retries = sum(a['outcome'] == 'safe_retry' for a in notice.attempts)
                 notice.status = 'pending' if exc.outcome == 'safe_retry' and safe_retries < 3 else (
                     'failed' if exc.outcome == 'safe_retry' else exc.outcome)
