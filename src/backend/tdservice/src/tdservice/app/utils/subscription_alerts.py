@@ -14,7 +14,7 @@ def subscription_warning(expiration, is_free: bool, now=None):
     period = "Tu bono gratuito" if is_free else "Tu suscripción"
     if days == 0:
         return 0, 0, f"{period} terminó. Contrata un plan para continuar usando el servicio."
-    threshold = min(t for t in (10, 5, 3, 2, 1) if days <= t)
+    threshold = min(t for t in (10, 7, 3, 1) if days <= t)
     unit = "día" if days == 1 else "días"
     return days, threshold, f"{period} termina en {days} {unit}. Contrata un plan antes del vencimiento para continuar usando el servicio."
 

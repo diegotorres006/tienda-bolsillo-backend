@@ -82,6 +82,13 @@ def dispatch_business_emails(limit=20):
             notice.status = 'sending'
             _attempt(notice, 'started')
             db.commit()
+            if notice.revision == 'subscription-reminder':
+                from tdservice.app.services.subscription_email_reminders import validate_subscription_reminder
+                if not validate_subscription_reminder(db, notice):
+                    notice.status = 'failed'
+                    _attempt(notice, 'obsolete', reason='subscription_or_deadline_changed')
+                    db.commit()
+                    continue
             sender = EmailService()
             sender.durable_delivery = True
             try:

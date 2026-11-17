@@ -27,4 +27,5 @@ def resolve_notice(db,reference,user_id):
         raise HTTPException(404,'Aviso no encontrado.')
     if notice.usuario_id!=user_id:
         raise HTTPException(403,'Abre este aviso con la cuenta que recibió el correo.')
-    return {'section':_MESSAGES[notice.event][3],'solicitud_id':notice.solicitud_id,'event':notice.event}
+    return {**({'local_id':notice.local_id} if notice.local_id is not None else {}),
+        'section':_MESSAGES[notice.event][3],'solicitud_id':notice.solicitud_id,'event':notice.event}

@@ -9,7 +9,9 @@ logger = logging.getLogger("tdservice.subscription_reminders")
 
 def _process_reminders():
     with SessionLocal() as db, db.begin():
-        return create_subscription_reminders(db)
+        from tdservice.app.services.subscription_email_reminders import create_subscription_email_reminders
+        internal = create_subscription_reminders(db)
+        return internal + create_subscription_email_reminders(db)
 
 
 async def subscription_reminders_worker():

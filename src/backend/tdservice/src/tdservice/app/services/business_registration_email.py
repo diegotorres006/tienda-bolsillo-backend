@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 BusinessEmailEvent = Literal[
     "account_created", "request_received", "corrections_received", "observed",
     "rejected", "approved", "update_approved", "payment_pending", "payment_confirmed",
-    "renewal_10_days", "renewal_5_days", "renewal_1_day", "delivery_confirmed",
+    "renewal_10_days", "renewal_7_days", "renewal_5_days", "renewal_3_days", "renewal_1_day", "delivery_confirmed",
+    "trial_10_days", "trial_7_days", "trial_3_days", "trial_1_day",
 ]
 
 _MESSAGES: dict[BusinessEmailEvent, tuple[str, str, str, str]] = {
@@ -100,6 +101,21 @@ _MESSAGES: dict[BusinessEmailEvent, tuple[str, str, str, str]] = {
         "Ver solicitud aprobada", "solicitud",
     ),
 }
+
+# Scheduled reminders use calendar days, so one day does not imply exactly 24 hours.
+for _period in ('trial', 'renewal'):
+    for _days in (10, 7, 3, 1):
+        _unit = 'día' if _days==1 else 'días'
+        _label = 'período de prueba' if _period=='trial' else 'plan de Mi Negocio'
+        _event = f"{_period}_{_days}_{'day' if _days==1 else 'days'}"
+        _MESSAGES[_event] = (
+            f"Tu {_label} vence en {_days} {_unit}",
+            f"Tu {_label} vence en {_days} {_unit}, según la fecha indicada abajo. "
+            + ('Consulta los planes disponibles para continuar cuando termine tu prueba.' if _period=='trial'
+               else 'Revisa las opciones para renovar antes del vencimiento.'),
+            'Ver planes y suscribirme' if _period=='trial' else 'Revisar y renovar plan',
+            'suscripciones',
+        )
 
 _DOCUMENT_LABELS = {
     "RUC_DOC": "Documento RUC",

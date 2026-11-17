@@ -30,7 +30,7 @@ class BusinessPaymentEmailTests(unittest.TestCase):
             "payment_pending": ("revisará", "#suscripciones"),
             "renewal_10_days": ("10 días", "#suscripciones"),
             "renewal_5_days": ("5 días", "#suscripciones"),
-            "renewal_1_day": ("24 horas", "#suscripciones"),
+            "renewal_1_day": ("1 día", "#suscripciones"),
             "delivery_confirmed": ("confirmación de recepción", "#web/descargar-app"),
         }
         with patch.object(mail.EmailService, "send_plain_email", return_value=True) as send:

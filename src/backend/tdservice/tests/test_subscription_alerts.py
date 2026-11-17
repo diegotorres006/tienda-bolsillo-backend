@@ -18,7 +18,7 @@ NOW = datetime(2026, 11, 6, 12)
 
 class SubscriptionAlertsTests(unittest.TestCase):
     def test_warning_thresholds_and_expiration(self):
-        for days in (10, 5, 3, 2, 1):
+        for days in (10, 7, 3, 1):
             remaining, threshold, message = alerts.subscription_warning(NOW+timedelta(days=days), True, NOW)
             self.assertEqual((remaining, threshold), (days, days))
             self.assertIn("Contrata un plan", message)
@@ -30,7 +30,7 @@ class SubscriptionAlertsTests(unittest.TestCase):
         self.assertEqual(alerts.subscription_warning(NOW+timedelta(days=45), True, NOW)[0], 45)
         self.assertEqual(alerts.subscription_warning(NOW+timedelta(seconds=1), True, NOW)[0], 1)
         self.assertEqual(alerts.subscription_warning(NOW-timedelta(seconds=1), True, NOW)[0], 0)
-        self.assertEqual(alerts.subscription_warning(NOW+timedelta(days=4), True, NOW)[1], 5)
+        self.assertEqual(alerts.subscription_warning(NOW+timedelta(days=4), True, NOW)[1], 7)
 
     def test_reminders_persist_once_per_threshold_and_new_expiration(self):
         engine = create_engine("sqlite://")
@@ -53,10 +53,10 @@ class SubscriptionAlertsTests(unittest.TestCase):
         with Session(engine) as db, db.begin():
             self.assertEqual(alerts.create_subscription_reminders(db, NOW), 1)
             self.assertEqual(alerts.create_subscription_reminders(db, NOW), 0)
-            for days_passed in (5, 7, 8, 9, 10):
+            for days_passed in (3, 7, 9, 10):
                 self.assertEqual(alerts.create_subscription_reminders(db, NOW+timedelta(days=days_passed)), 1)
             self.assertEqual(alerts.create_subscription_reminders(db, NOW+timedelta(days=11)), 0)
-            self.assertEqual(db.execute(text("SELECT COUNT(*) FROM notificaciones")).scalar_one(),6)
+            self.assertEqual(db.execute(text("SELECT COUNT(*) FROM notificaciones")).scalar_one(),5)
             db.execute(text("UPDATE suscripciones SET fecha_vencimiento='2026-12-16 12:00:00'"))
             self.assertEqual(alerts.create_subscription_reminders(db, datetime(2026,12,6,12)),1)
         engine.dispose()

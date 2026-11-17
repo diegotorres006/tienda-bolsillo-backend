@@ -10,7 +10,7 @@ from tdservice.app.services.business_email_outbox import retry_business_email
 
 router=APIRouter(prefix='/email-notices', tags=['Historial de correos'])
 def serialize(row, private=False):
-    return dict(id=row.id,event=row.event,solicitud_id=row.solicitud_id,status=row.status,
+    return dict(id=row.id,event=row.event,solicitud_id=row.solicitud_id,local_id=row.local_id,suscripcion_id=row.suscripcion_id,fecha_vencimiento=row.fecha_vencimiento,umbral=row.umbral,periodo=row.periodo,status=row.status,
         attempts=row.attempts if private else [{k:a[k] for k in ("at","outcome") if k in a} for a in row.attempts],provider_id=row.provider_id,created_at=row.created_at,updated_at=row.updated_at)
 
 class ResolveNotice(BaseModel):

@@ -1,0 +1,19 @@
+(node:24896) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/User/Documents/tiendabolsillo/frontend/src/lib/constants.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\C:\Users\User\Documents\tiendabolsillo\frontend\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ closed session preserves notice route without resolving private details (87.8531ms)
+✔ correct account opens exact request from email instead of latest (24.8733ms)
+✔ notice error 403 stays on notice without exposing request (14.7135ms)
+✔ notice error 410 stays on notice without exposing request (13.4206ms)
+✔ renewal notice loads target local and refresh keeps it selected (27.0131ms)
+✔ a delayed default subscription cannot replace the renewal local (15.6077ms)
+✔ renewal checkout forwards target local without contacting a payment provider (7.5555ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1513.0762
