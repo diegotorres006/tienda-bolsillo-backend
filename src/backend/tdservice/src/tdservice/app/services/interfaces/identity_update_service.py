@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
@@ -129,6 +129,11 @@ class IIdentityUpdateService(ABC):
     ) -> list[SolicitudActualizacionDetailSchema]: ...
 
     @abstractmethod
+    def reenviar_correcciones_proveedor(
+        self, db: Session, solicitud_id: int, proveedor_id: int,
+        email: str, version: datetime, cambios: dict,
+    ) -> None: ...
+
     def get_solicitudes_by_proveedor(
         self, db: Session, proveedor_id: int
     ) -> list[SolicitudActualizacionDetailSchema]: ...

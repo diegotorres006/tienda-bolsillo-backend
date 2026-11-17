@@ -32,6 +32,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -65,7 +66,6 @@ from tdservice.app.schemas.request.identity_update import (
 from tdservice.app.schemas.response.identity_update import (
     SolicitudActualizacionDetailSchema,
 )
-from tdservice.app.services.business_registration_email import send_business_registration_email
 from tdservice.app.services.identity_update_service import get_identity_update_service
 from tdservice.app.services.interfaces.identity_update_service import (
     IIdentityUpdateService,
@@ -384,9 +384,6 @@ async def submit_proveedor_identity_update(
             cuenta_email=cuenta_email,
             documentos=docs_map,
         )
-        background_tasks.add_task(
-            send_business_registration_email, proveedor.usuario.email, "request_received", result.id,
-        )
         return result
     except HTTPException:
         raise
@@ -457,9 +454,6 @@ async def reenviar_correcciones_proveedor(
         try:
             identity_update_service.reenviar_correcciones_proveedor(
                 db, solicitud_id, proveedor.id, current_user.email, version, cambios,
-            )
-            background_tasks.add_task(
-                send_business_registration_email, current_user.email, "corrections_received", solicitud_id,
             )
         except (InvalidFileTypeError, InvalidIdentificationNumberError) as exc:
             raise HTTPException(status_code=422, detail=exc.message) from exc
@@ -648,3 +642,27 @@ def admin_reject_solicitud(
         raise HTTPException(status_code=code, detail=exc.message)
     except DatabaseError as exc:
         raise HTTPException(status_code=500, detail=exc.message)
+
+
+@router.get('/admin/{solicitud_id}/document-versions')
+def admin_document_versions(solicitud_id: int, db: Session=Depends(get_db),
+    admin: Usuario=Depends(require_permission('mesa_ayuda',AccionCLAD.LISTAR))):
+    return [dict(row) for row in db.execute(text("""
+        SELECT id,documento_id,author_usuario_id,revision,filename,mime_type,created_at
+        FROM identity_document_revisions WHERE solicitud_id=:sid ORDER BY id
+    """),{'sid':solicitud_id}).mappings()]
+
+
+@router.get('/admin/{solicitud_id}/document-version/{version_id}')
+def admin_document_version(solicitud_id: int, version_id: int, db: Session=Depends(get_db),
+    admin: Usuario=Depends(require_permission('mesa_ayuda',AccionCLAD.LISTAR))):
+    row=db.execute(text("""
+        SELECT filename,mime_type,content FROM identity_document_revisions
+        WHERE solicitud_id=:sid AND id=:vid
+    """),{'sid':solicitud_id,'vid':version_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404,'Versión de documento no encontrada.')
+    return Response(content=bytes(row['content']),media_type=row['mime_type'],headers={
+        'Content-Disposition':f'attachment; filename="{_safe_content_disposition_filename(row["filename"])}"',
+        'Cache-Control':'no-store',
+    })

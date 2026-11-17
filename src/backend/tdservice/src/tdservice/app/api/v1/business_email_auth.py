@@ -14,7 +14,6 @@ from tdservice.app.schemas.response.usuario import UsuarioProveedorSignupRespons
 from tdservice.app.services.business_email_verification_service import (
     BusinessEmailVerificationService,
 )
-from tdservice.app.services.business_registration_email import send_business_registration_email
 from tdservice.app.utils.proveedor_documents import build_provider_documents_map
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
@@ -97,9 +96,4 @@ def complete_business_registration(
         signup_payload=signup_payload,
         documentos=documentos,
     )
-    background_tasks.add_task(send_business_registration_email, str(result.usuario.email), "account_created")
-    if result.solicitud_id is not None:
-        background_tasks.add_task(
-            send_business_registration_email, str(result.usuario.email), "request_received", result.solicitud_id,
-        )
     return result

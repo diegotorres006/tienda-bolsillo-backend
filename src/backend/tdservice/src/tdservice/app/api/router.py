@@ -6,6 +6,7 @@ Actúa como un 'índice maestro' de rutas, facilitando la importación en la apl
 """
 
 from fastapi import APIRouter
+from tdservice.app.api.v1.email_notices import router as email_notices_router
 
 from tdservice.app.api.v1.addresses import router as addresses_router
 from tdservice.app.api.v1.admin_usuarios import router as admin_usuarios_router
@@ -55,6 +56,7 @@ from tdservice.app.api.v1.transaccion import router as transaccion_router
 from tdservice.app.api.v1.transfers import router as transfers_router
 
 router_v1 = APIRouter(prefix="/api")
+router_v1.include_router(email_notices_router)
 
 router_v1.include_router(requests_router)
 router_v1.include_router(images_router)

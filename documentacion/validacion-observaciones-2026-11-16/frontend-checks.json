@@ -1,0 +1,7 @@
+{
+  "tests": 29,
+  "passed": 29,
+  "failed": 0,
+  "typescript": "tsc --noEmit passed",
+  "command": "node --test tests/storefront/observations.test.ts tests/storefront/session-recovery.test.ts tests/storefront/registration-service.test.ts tests/storefront/registration-revision.test.ts"
+}
