@@ -25,6 +25,11 @@ from tdservice.app.schemas.pagos import (
     VerifyPaymentResponse,
 )
 from tdservice.app.services.deuna_service import DeunaService
+from tdservice.app.services.subscription_notifications import (
+    dispatch_post_commit_push,
+    queue_payment_confirmed_notification,
+    queue_payment_status_notification,
+)
 from tdservice.app.utils.subscription_billing import subscription_total
 from tdservice.app.utils.subscription_alerts import subscription_warning
 from tdservice.app.utils.launch_bonus import resolve_subscription_local, record_local_activation, confirm_local_payment
@@ -119,6 +124,7 @@ async def verify_payment(
     if estado_deuna == "APPROVED":
         try:
             result = confirm_local_payment(db, historial.id, proveedor.id)
+            notif_payload = queue_payment_confirmed_notification(db, historial.id)
         except PermissionError as exc:
             db.rollback()
             raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -126,11 +132,18 @@ async def verify_payment(
             db.rollback()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         db.commit()
+        dispatch_post_commit_push(notif_payload)
         return VerifyPaymentResponse(status="APPROVED", mensaje="Pago exitoso, suscripción del local activada.", suscripcion_activada=True, **result)
     else:
-        historial.estado_pago = estado_deuna or "REJECTED"
+        previous_status = historial.estado_pago
+        next_status = estado_deuna or "REJECTED"
+        historial.estado_pago = next_status
+        notif_payload = None
+        if next_status in ("REJECTED", "REVERSED", "REFUNDED") and previous_status != next_status:
+            notif_payload = queue_payment_status_notification(db, historial.id, next_status)
         db.commit()
-        
+        dispatch_post_commit_push(notif_payload)
+
         return VerifyPaymentResponse(
             status=estado_deuna or "UNKNOWN",
             mensaje=f"El pago se encuentra en estado: {estado_deuna}",

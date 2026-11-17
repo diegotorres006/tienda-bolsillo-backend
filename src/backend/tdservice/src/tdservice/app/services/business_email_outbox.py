@@ -10,37 +10,108 @@ from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox as Noti
 
 logger = logging.getLogger(__name__)
 
+_SOLICITUD_EXPECTED = {
+    'request_received': 'PENDIENTE',
+    'corrections_received': 'PENDIENTE',
+    'observed': 'PENDIENTE',
+    'rejected': 'RECHAZADO',
+    'approved': 'APROBADO',
+    'update_approved': 'APROBADO',
+}
+_RENEWAL_THRESHOLDS = {
+    'renewal_10_days': 10,
+    'renewal_5_days': 5,
+    'renewal_1_day': 1,
+}
+_PAYMENT_EVENTS = {'payment_confirmed', 'payment_pending'}
+
+
 def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str,
-                           request_id: int | None = None, *, revision: str = 'initial', details=()):
+                           request_id: int | None = None, *, revision: str = 'initial', details=(),
+                           payment_id: int | None = None, subscription_id: int | None = None):
     from tdservice.app.services.business_registration_email import _MESSAGES
     if event not in _MESSAGES:
         raise ValueError('Evento de correo desconocido')
     from sqlalchemy import text
     from tdservice.app.models.Usuario import Usuario
     from tdservice.app.models.SolicitudActualizacion import SolicitudActualizacionIdentidad
-    enabled={'account_created','request_received','corrections_received','observed','rejected','approved','update_approved'}
+    from tdservice.app.models.Suscripcion import HistorialPago, SuscripcionNegocio
+    enabled = {'account_created', *_SOLICITUD_EXPECTED, *_PAYMENT_EVENTS, *_RENEWAL_THRESHOLDS}
     if event not in enabled:
         raise ValueError('Este evento todavía no tiene reglas de envío habilitadas')
     db.flush()
     user=db.get(Usuario,user_id)
     if user is None or user.email.strip().lower()!=recipient.strip().lower():
         raise ValueError('El destinatario no corresponde a la cuenta del evento')
+    scope = None
     if event=='account_created':
         if not user.email_verified:
             raise ValueError('El correo de la cuenta todavía no está verificado')
+    elif event in _PAYMENT_EVENTS:
+        if request_id is not None or payment_id is None:
+            raise ValueError('El pago confirmado no corresponde al aviso')
+        payment = db.execute(
+            select(HistorialPago).where(HistorialPago.id == payment_id).execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        sub = (
+            db.execute(
+                select(SuscripcionNegocio).where(SuscripcionNegocio.id == payment.suscripcion_id).execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+            if payment is not None
+            else None
+        )
+        if (
+            payment is None
+            or sub is None
+            or sub.proveedor is None
+            or sub.proveedor.usuario_id != user_id
+        ):
+            raise ValueError('El pago no corresponde a la cuenta del evento')
+        if event == 'payment_confirmed' and payment.estado_pago != 'APPROVED':
+            raise ValueError('El pago todavía no está confirmado en el servidor')
+        if event == 'payment_pending' and payment.estado_pago not in ('PENDING', 'PENDIENTE_REVISION'):
+            raise ValueError('El pago no está en revisión pendiente')
+        scope = f'payment:{payment_id}'
+    elif event in _RENEWAL_THRESHOLDS:
+        if request_id is not None or subscription_id is None:
+            raise ValueError('La suscripción no corresponde al aviso')
+        threshold = _RENEWAL_THRESHOLDS[event]
+        sub = db.execute(
+            select(SuscripcionNegocio).where(SuscripcionNegocio.id == subscription_id).execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if (
+            sub is None
+            or sub.proveedor is None
+            or sub.proveedor.usuario_id != user_id
+            or sub.local is None
+            or sub.local.estado.value != 'ACTIVO'
+            or sub.estado.value not in ('ACTIVA', 'PERIODO_GRACIA', 'PENDIENTE_PAGO')
+            or sub.fecha_vencimiento is None
+        ):
+            raise ValueError('La suscripción no corresponde al aviso de renovación')
+        claimed = db.execute(
+            text(
+                'SELECT 1 FROM avisos_suscripcion '
+                'WHERE suscripcion_id = :sid AND fecha_vencimiento = :exp AND umbral = :umbral'
+            ),
+            {'sid': subscription_id, 'exp': sub.fecha_vencimiento, 'umbral': threshold},
+        ).first()
+        if claimed is None:
+            raise ValueError('El aviso de renovación no está confirmado para este vencimiento')
+        scope = f'sub:{subscription_id}:exp:{sub.fecha_vencimiento.isoformat()}:umbral:{threshold}'
     else:
         request=db.get(SolicitudActualizacionIdentidad,request_id) if request_id is not None else None
         if request is None or request.proveedor is None or request.proveedor.usuario_id!=user_id:
             raise ValueError('La solicitud no corresponde a la cuenta del evento')
-        expected={'request_received':'PENDIENTE','corrections_received':'PENDIENTE','observed':'PENDIENTE',
-            'rejected':'RECHAZADO','approved':'APROBADO','update_approved':'APROBADO'}[event]
+        expected=_SOLICITUD_EXPECTED[event]
         if request.estado.value!=expected or (event=='approved' and not request.es_registro_inicial):
             raise ValueError('El estado confirmado no corresponde al aviso')
         if event in ('observed','corrections_received'):
             review=db.execute(text('SELECT crm_estado FROM crm_solicitud_seguimiento WHERE solicitud_id=:sid'),{'sid':request_id}).scalar()
             if review!=('OBSERVADA' if event=='observed' else 'CORREGIDA'):
                 raise ValueError('La revisión no confirma el evento del aviso')
-    key = hashlib.sha256(f'{user_id}:{event}:{request_id}:{revision}'.encode()).hexdigest()
+    raw_key = f'{user_id}:{event}:{scope}:{revision}' if scope is not None else f'{user_id}:{event}:{request_id}:{revision}'
+    key = hashlib.sha256(raw_key.encode()).hexdigest()
     # The unique constraint also handles concurrent requests in separate workers.
     if db.bind.dialect.name == 'postgresql':
         from sqlalchemy.dialects.postgresql import insert
