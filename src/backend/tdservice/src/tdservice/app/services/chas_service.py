@@ -60,7 +60,15 @@ class ChasService:
         return data
 
     async def _headers(self, client: httpx.AsyncClient) -> dict[str, str]:
-        body = await self._post(client, "/token", {"username": self.username, "password": self.password})
+        for value in (self.username, self.password):
+            if not value or not value.isascii() or not value.isprintable() or value != value.strip():
+                raise ChasError("Invalid CHAS authentication credentials")
+        body = await self._post(
+            client,
+            "/token",
+            {},
+            headers={"username": self.username, "password": self.password},
+        )
         token = body.get("token")
         if not isinstance(token, str) or not token or not token.isascii() or any(c.isspace() for c in token):
             raise ChasError("Invalid CHAS token")

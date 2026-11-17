@@ -6,13 +6,13 @@ CHAS es una opción de cobro por QR dinámico para las suscripciones de comercio
 
 ## 1. Arquitectura y Endpoints
 
-La integración desacopla los endpoints locales de la comunicación directa con la pasarela de pagos Red CHAS (etikos).
+La integración usa [Chas — Red de pagos de Etiko’s](https://www.chas.com.ec/etikos/) para cobrar suscripciones web mediante QR dinámico. El frontend se comunica con el backend de Tienda Bolsillo; solo el backend contacta al proveedor.
 
 ### Endpoints locales (`/api/pagos/chas`)
 
 | Método | Endpoint | Descripción |
 | --- | --- | --- |
-| `GET` | `/api/pagos/chas/disponible` | Indica si el backend tiene credenciales válidas y cobros activos (`CHAS_CHECKOUT_ENABLED=1`). |
+| `GET` | `/api/pagos/chas/disponible` | Indica si los cobros están habilitados y la configuración local está presente. Un resultado positivo no prueba la autenticación con CHAS. |
 | `POST` | `/api/pagos/chas/checkout` | Crea la orden, registra el intento en PostgreSQL e interactúa con etikos para devolver el QR dinámico en Base64. |
 | `POST` | `/api/pagos/chas/verify` | Permite al comercio consultar y conciliar el estado de su pago mediante polling manual o automático. |
 | `POST` | `/api/pagos/chas/webhook` | Receptor de eventos asíncronos de etikos protegido por cabecera `api-key`. Marca el pago para verificación autorizada. |
@@ -21,7 +21,7 @@ La integración desacopla los endpoints locales de la comunicación directa con 
 
 | Endpoint | Uso |
 | --- | --- |
-| `POST /token` | Autenticación con `username` y `password` en JSON para obtener JWT. |
+| `POST /token` | Autenticación con `username` y `password` en las cabeceras HTTP y un cuerpo JSON vacío (`{}`) para obtener JWT. |
 | `POST /request` | Solicitud de orden dinámica (`type: "dynamic"`, `mode: "qr"`, `expirationTime: 900`). Devuelve QR Base64. |
 | `POST /status` | Consulta autorizada del estado de una orden (`PENDING`, `APPROVED`, `REJECTED`, `REFUNDED`). |
 
@@ -114,7 +114,7 @@ Crea las tablas:
 
 ### Variables en `staging.env` / Producción
 ```ini
-CHAS_CHECKOUT_ENABLED=0   # Cambiar a 1 una vez concluidas las pruebas de sandbox
+CHAS_CHECKOUT_ENABLED=0   # Usar 1 en el entorno de pruebas para ejercitar el sandbox; dejar producción en 0
 CHAS_BASE_URL=https://pruebas.chas.com.ec/qr
 CHAS_USERNAME=            # Usuario entregado por etikos
 CHAS_PASSWORD=            # Clave entregada por etikos
@@ -165,3 +165,11 @@ Al detectar la aprobación (vía webhook o botón de consulta), el sistema confi
 3. **Proveer a etikos la URL de Webhook pública** (`https://<dominio>/api/pagos/chas/webhook`) con la cabecera acordada.
 4. **Ejecutar una prueba completa en Sandbox**: autenticación, generación de QR, escaneo desde la app bancaria de prueba y verificación de cobro.
 5. **Activar en producción**: configurar `CHAS_CHECKOUT_ENABLED=1` en el backend y compilar el frontend con `NEXT_PUBLIC_CHAS_CHECKOUT_ENABLED=1`.
+
+### Estado de la validación
+
+| Entorno | Resultado |
+| --- | --- |
+| Local con CHAS simulado | La web mostró el QR; FastAPI y PostgreSQL registraron el intento y, tras simular la aprobación, se leyó el plan activo en la base. El QR no fue emitido por Etiko’s y no admite cobros en su app. |
+| Sandbox de Etiko’s | Con el usuario y la contraseña técnicos, `POST /token` devolvió HTTP `200` y un JWT al enviarlos en las cabeceras. En el cuerpo JSON devolvió HTTP `401`. Con el cliente del backend se generó un QR de prueba por USD 5,74 y se consultó `PENDING`. La prueba no pasó por el checkout web ni realizó un pago; falta validar el pago desde la app y leer la activación de la suscripción en la base. |
+| Producción | No se realizó ningún cobro ni se verificó la entrega de un webhook del proveedor. |
