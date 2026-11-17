@@ -28,6 +28,6 @@ test_retry_after_threshold_day_does_not_send_late_reminder (test_subscription_em
 test_safe_retry_persists_and_uncertain_does_not_resend (test_subscription_email_reminders_postgres.SubscriptionEmailTests.test_safe_retry_persists_and_uncertain_does_not_resend) ... ok
 
 ----------------------------------------------------------------------
-Ran 28 tests in 4.443s
+Ran 28 tests in 5.998s
 
 OK
