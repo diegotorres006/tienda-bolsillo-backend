@@ -1,0 +1,9 @@
+{
+  "tests": 17,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "database": "Disposable localhost clone; removed after execution",
+  "provider": "Simulated SMTP2GO; no external email",
+  "migration": "121 applied twice successfully"
+}

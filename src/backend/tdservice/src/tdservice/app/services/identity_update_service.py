@@ -14,6 +14,11 @@ Regla de unicidad (multi-perfil):
 """
 import json
 import logging
+<<<<<<< HEAD
+=======
+import hashlib
+from tdservice.app.services.business_email_outbox import enqueue_business_email
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
 from uuid import uuid4
 from datetime import date, datetime
 from tdservice.app.utils.activity_date import validate_activity_date
@@ -872,6 +877,7 @@ class IdentityUpdateService(IIdentityUpdateService):
                     )
                     db.add(doc)
 
+            enqueue_business_email(db, proveedor.usuario_id, proveedor.usuario.email, 'request_received', solicitud.id)
             db.commit()
             db.refresh(solicitud)
             solicitud.documentos
@@ -1245,6 +1251,9 @@ class IdentityUpdateService(IIdentityUpdateService):
         try:
             self._apply_approval(db, solicitud, admin_usuario_id, now)
 
+            if solicitud.proveedor_id and solicitud.pre_ruc is not None:
+                enqueue_business_email(db, solicitud.proveedor.usuario_id, solicitud.proveedor.usuario.email,
+                    'approved' if solicitud.es_registro_inicial else 'update_approved', solicitud.id)
             db.commit()
             db.refresh(solicitud)
             solicitud.documentos
@@ -1256,9 +1265,6 @@ class IdentityUpdateService(IIdentityUpdateService):
                     background_tasks=background_tasks,
                 ))
             elif background_tasks is not None and solicitud.proveedor_id:
-                # pre_ruc ausente == solicitud de solo-cuenta (ver
-                # submit_verificacion_cuenta): no trae identidad, así que el
-                # mensaje debe hablar de la cuenta bancaria, no del negocio.
                 event_bus.publish(NotificationDispatchEvent(
                     method="identity_solicitud_approved_to_provider_notify",
                     args=(
@@ -1341,6 +1347,9 @@ class IdentityUpdateService(IIdentityUpdateService):
             solicitud.fecha_revision = now
             solicitud.updated_at = now
 
+            if solicitud.proveedor_id and solicitud.pre_ruc is not None:
+                enqueue_business_email(db, solicitud.proveedor.usuario_id, solicitud.proveedor.usuario.email,
+                    'rejected', solicitud.id, details=(("Motivo del rechazo", motivo_rechazo_limpio),))
             db.commit()
             db.refresh(solicitud)
 
@@ -1458,6 +1467,14 @@ class IdentityUpdateService(IIdentityUpdateService):
         result = []
         for sol in solicitudes:
             detail = self._to_detail_schema(sol)
+<<<<<<< HEAD
+=======
+            history = db.execute(text('SELECT historial_json FROM crm_solicitud_seguimiento WHERE solicitud_id=:id'), {'id': sol.id}).scalar()
+            detail.historial = [
+                {key: item[key] for key in ('fecha', 'accion', 'estadoAnterior', 'estadoNuevo', 'cambios') if key in item}
+                for item in (history or [])
+            ]
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
             if sol.estado == EstadoSolicitudActualizacionEnum.PENDIENTE:
                 seguimiento = self._get_observaciones(db, sol.id)
                 if seguimiento:
@@ -1514,6 +1531,10 @@ class IdentityUpdateService(IIdentityUpdateService):
 
         docs = {f"doc_{doc.id}": doc for doc in solicitud.documentos}
         now = datetime.now()
+<<<<<<< HEAD
+=======
+        evidence = []
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
         for campo in campos:
             key = campo["id"]
             value = cambios[key]
@@ -1521,7 +1542,24 @@ class IdentityUpdateService(IIdentityUpdateService):
                 if not hasattr(value, "file"):
                     raise HTTPException(status_code=422, detail="Adjunta un archivo para cada documento observado.")
                 doc = docs[key]
+<<<<<<< HEAD
                 doc.contenido_pdf, doc.mime_type = read_document_file_bytes(value)
+=======
+                if not doc.contenido_pdf:
+                    raise HTTPException(409, 'No se encontró el archivo original para conservar su historial. Contacta con soporte.')
+                previous_content = doc.contenido_pdf
+                previous_hash = hashlib.sha256(previous_content).hexdigest()
+                content, mime = read_document_file_bytes(value)
+                db.execute(text("""
+                    INSERT INTO identity_document_revisions
+                        (solicitud_id,documento_id,author_usuario_id,revision,filename,mime_type,content)
+                    VALUES (:sid,:did,:uid,:revision,:filename,:mime,:content)
+                    ON CONFLICT (documento_id,revision) DO NOTHING
+                """), {'sid': solicitud.id, 'did': doc.id, 'uid': solicitud.proveedor.usuario_id,
+                       'revision': version, 'filename': doc.nombre_archivo, 'mime': doc.mime_type,
+                       'content': previous_content})
+                doc.contenido_pdf, doc.mime_type = content, mime
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
                 doc.nombre_archivo = (value.filename or doc.nombre_archivo)[:100]
                 doc.ruta_archivo = None
                 doc.estado = EstadoDocumentoEnum.PENDIENTE
@@ -1542,6 +1580,11 @@ class IdentityUpdateService(IIdentityUpdateService):
                 solicitud.pre_razon_social = value
             else:
                 raise HTTPException(status_code=422, detail="Revisa el valor del campo observado.")
+<<<<<<< HEAD
+=======
+            evidence.append({'campo': key, 'anterior': campo.get('valorActual'), 'nuevo': value,
+                **({'sha256_anterior': previous_hash, 'sha256_nuevo': hashlib.sha256(docs[key].contenido_pdf).hexdigest()} if key in docs else {})})
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
             campo.update(valorActual=value, estado="PENDIENTE", motivoObservacion=None, permitirEdicion=False)
 
         solicitud.motivo_rechazo = None
@@ -1553,6 +1596,10 @@ class IdentityUpdateService(IIdentityUpdateService):
             "responsable": email,
             "rol": "SOLICITANTE",
             "accion": "Reenvío de correcciones",
+<<<<<<< HEAD
+=======
+            "cambios": evidence,
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
             "estadoAnterior": "OBSERVADA",
             "estadoNuevo": "CORREGIDA",
         })
@@ -1569,6 +1616,11 @@ class IdentityUpdateService(IIdentityUpdateService):
                 "historial": json.dumps(historial),
             },
         )
+<<<<<<< HEAD
+=======
+        enqueue_business_email(db, solicitud.proveedor.usuario_id, email, 'corrections_received',
+            solicitud.id, revision=version.isoformat())
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
         db.commit()
 
     def get_document_bytes(

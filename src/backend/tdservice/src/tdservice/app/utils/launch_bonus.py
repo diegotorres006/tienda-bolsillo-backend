@@ -50,7 +50,7 @@ def confirm_local_payment(db, payment_id: int, proveedor_id: int, now=None):
     """Confirma un pago verificado por la pasarela, con bloqueo por suscripción.
 
     La función no llama a la pasarela ni hace commit. Nunca usar con un estado
-    aportado por el cliente: solo después de APPROVED confirmado por Deuna.
+    aportado por el cliente: solo después de APPROVED confirmado por la pasarela.
     """
     now = now or datetime.now()
     payment = db.execute(text("""

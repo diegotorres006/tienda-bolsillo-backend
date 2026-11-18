@@ -32,6 +32,13 @@ def _logo_bytes() -> bytes:
     return _LOGO_PATH.read_bytes()
 
 
+class DurableEmailError(Exception):
+    def __init__(self, outcome, reason=None):
+        self.outcome = outcome
+        self.reason = reason
+        super().__init__(outcome)
+
+
 class EmailService(IEmailService):
     """
     Servicio para el envío de correos electrónicos mediante SMTP2GO.
@@ -61,6 +68,8 @@ class EmailService(IEmailService):
     def _require_str(self, value: str | None, field_name: str) -> str:
         """Garantiza que un valor de configuración esté presente y sea string."""
         if not value:
+            if getattr(self, "durable_delivery", False):
+                raise DurableEmailError("failed", "missing_configuration")
             raise SMTPEmailError(
                 f"Falta la configuración obligatoria: {field_name}. Verifica variables de entorno o config.json."
             )
@@ -139,10 +148,11 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            raise SMTPEmailError(f"Error al enviar email de reseteo: {e!s}")
+            raise SMTPEmailError("No se pudo enviar el correo de recuperación.") from None
 
     def send_verification_email(
-        self, email: str, code: str, user_name: str | None = None
+        self, email: str, code: str, user_name: str | None = None,
+        *, expires_in_minutes: int | None = None,
     ) -> bool:
         """
         Envía un correo electrónico de verificación de email al usuario con el código de validación.
@@ -160,17 +170,15 @@ class EmailService(IEmailService):
         """
         logger.info("Solicitando envío de correo de verificación")
         try:
-            subject = "Tienda Bolsillo VERIFICA TU CUENTA"
-            html_body = self._build_verification_email_body(
-                user_name,
-                code,
-                self.verification_expiration_hours,
-            )
-            text_body = self._build_verification_text_body(
-                user_name,
-                code,
-                self.verification_expiration_hours,
-            )
+            business = expires_in_minutes is not None
+            subject = "tienda bolsillo | Verifica tu correo" if business else "Tienda Bolsillo VERIFICA TU CUENTA"
+            if business:
+                unit = "minuto" if expires_in_minutes == 1 else "minutos"
+                expiration = f"{expires_in_minutes} {unit}"
+            else:
+                expiration = f"{self.verification_expiration_hours} horas"
+            html_body = self._build_verification_email_body(user_name, code, expiration, business=business)
+            text_body = self._build_verification_text_body(user_name, code, expiration, business=business)
 
             provider = (email_config.email_provider or "smtp2go").lower()
             if provider == "gmail_smtp":
@@ -200,8 +208,8 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            logger.error(f"Error al enviar email de verificación a {email}: {e!s}")
-            raise SMTPEmailError(f"Error al enviar email de verificación: {e!s}")
+            logger.error("No se pudo enviar el correo de verificación.")
+            raise SMTPEmailError("No se pudo enviar el correo de verificación.") from None
 
     def send_store_member_invitation_email(
         self, email: str, token: str, local_nombre: str, expiration_hours: int
@@ -211,7 +219,7 @@ class EmailService(IEmailService):
         HU-2a). El link lleva un token de activación, no un código -- lo abre
         quien va a operar el local, no el dueño que invitó.
         """
-        logger.info(f"Enviando invitación de sucursal a {email} para local={local_nombre}")
+        logger.info("Solicitando envío de invitación de sucursal")
         try:
             subject = f"Te invitaron a operar {local_nombre} en Tienda Bolsillo"
             html_body = self._build_store_invitation_email_body(
@@ -249,8 +257,8 @@ class EmailService(IEmailService):
                 return self._send_email_request(payload)
 
         except Exception as e:
-            logger.error(f"Error al enviar invitación de sucursal a {email}: {e!s}")
-            raise SMTPEmailError(f"Error al enviar invitación de sucursal: {e!s}")
+            logger.error("No se pudo enviar la invitación de sucursal.")
+            raise SMTPEmailError("No se pudo enviar la invitación de sucursal.") from None
 
     def _build_store_invitation_email_body(
         self, token: str, local_nombre: str, expiration_hours: int
@@ -427,52 +435,20 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
         """
 
     def _build_verification_email_body(
-        self,
-        user_name: str | None,
-        code: str,
-        expiration_hours: int,
+        self, user_name: str | None, code: str, expiration: str, *, business: bool,
     ) -> str:
         """
         Construye el cuerpo HTML del email de verificación.
         
         Args:
             user_name (str | None): Nombre del usuario.
-            code (str): Código de 6 dígitos para verificación.
-            
-        Returns:
-            str: HTML del email.
+            code (str): Código de verificación.
+            expiration (str): Plazo que se mostrará al usuario.
         """
         greeting = f"Hola {user_name}," if user_name else "Hola,"
-
-        return f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <title>Verifica tu cuenta</title>
-        </head>
-        <body style="font-family: Arial, sans-serif; color: #333; text-align: center; padding: 20px;">
-            <div style="max-width: 600px; margin: 0 auto; text-align: left;">
-                <div style="text-align: center; margin-bottom: 10px;">
-                    <h2 style="font-weight: bold; margin: 0;">Tienda Bolsillo</h2>
-                </div>
-                <div style="text-align: center; margin-bottom: 20px;">
-                    <img src="cid:{_LOGO_CID}" alt="Tienda Bolsillo Logo" style="width: 150px; height: auto;">
-                </div>
-
-                <h1 style="text-align: center; font-size: 24px; margin-bottom: 20px;">¡Ya falta poco!</h1>
-
-                <p>{greeting}</p>
-                <p>¡Gracias por registrarte en Tienda Bolsillo!</p>
-                
-                <p>Para completar tu registro, por favor ingresa el siguiente código de verificación en la aplicación:</p>
-                
-                <div style="background-color: #f8f9fa; padding: 15px; margin: 20px 0; border: 2px solid #3498db; text-align: center; border-radius: 5px;">
-                    <p style="margin: 0; font-size: 28px; font-family: monospace; letter-spacing: 3px; font-weight: bold; color: #333;">{code}</p>
-                </div>
-
-                <p>Por tu seguridad, este código expirará en <strong>{expiration_hours} horas</strong>.</p>
-
+        location = "el formulario de Mi Negocio" if business else "la aplicación"
+        brand = "tienda bolsillo" if business else "Tienda Bolsillo"
+        mobile_link = "" if business else f"""
                 <div style="text-align: center; margin: 20px 0;">
                     <a href="{self.api_public_base_url}/verify?code={code}"
                        style="display:inline-block;background-color:#3498db;color:#ffffff;
@@ -483,6 +459,38 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
                 <p style="font-size: 12px; color: #777; text-align: center;">
                     ¿No funciona el botón? Ingresa el código de arriba manualmente en la app.
                 </p>
+        """
+
+        return f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <title>{'Verifica tu correo' if business else 'Verifica tu cuenta'}</title>
+        </head>
+        <body style="font-family: Arial, sans-serif; color: #333; text-align: center; padding: 20px;">
+            <div style="max-width: 600px; margin: 0 auto; text-align: left;">
+                <div style="text-align: center; margin-bottom: 10px;">
+                    <h2 style="font-weight: bold; margin: 0;">{brand}</h2>
+                </div>
+                <div style="text-align: center; margin-bottom: 20px;">
+                    <img src="cid:{_LOGO_CID}" alt="Logo de {brand}" style="width: 150px; height: auto;">
+                </div>
+
+                <h1 style="text-align: center; font-size: 24px; margin-bottom: 20px;">¡Ya falta poco!</h1>
+
+                <p>{greeting}</p>
+                <p>¡Gracias por registrarte en {brand}!</p>
+                
+                <p>Para completar tu registro, por favor ingresa el siguiente código de verificación en {location}:</p>
+                
+                <div style="background-color: #f8f9fa; padding: 15px; margin: 20px 0; border: 2px solid #3498db; text-align: center; border-radius: 5px;">
+                    <p style="margin: 0; font-size: 28px; font-family: monospace; letter-spacing: 3px; font-weight: bold; color: #333;">{code}</p>
+                </div>
+
+                <p>Por tu seguridad, este código expirará en <strong>{expiration}</strong>.</p>
+
+                {mobile_link}
 
                 <hr style="border: none; border-top: 1px solid #ccc; margin: 20px 0;">
 
@@ -498,7 +506,7 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
                 </p>
                 
                 <p style="font-size: 12px; color: #555; text-align: center; margin-top: 30px;">
-                    © 2026 Tienda Bolsillo. Todos los derechos reservados.
+                    © 2026 {brand}. Todos los derechos reservados.
                 </p>
             </div>
         </body>
@@ -506,10 +514,7 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
         """
 
     def _build_verification_text_body(
-        self,
-        user_name: str | None,
-        code: str,
-        expiration_hours: int,
+        self, user_name: str | None, code: str, expiration: str, *, business: bool,
     ) -> str:
         """
         Construye el cuerpo de texto plano del email de verificación (fallback).
@@ -522,24 +527,27 @@ Si necesitas ayuda, contacta a nuestro equipo de soporte.
             str: Texto plano del email.
         """
         greeting = f"Hola {user_name}," if user_name else "Hola,"
-        
+        location = "el formulario de Mi Negocio" if business else "la aplicación"
+        brand = "tienda bolsillo" if business else "Tienda Bolsillo"
+        mobile_link = "" if business else (
+            "Si estás en tu celular, abre este enlace para autocompletar el código en la app: "
+            f"{self.api_public_base_url}/verify?code={code}\n\n"
+        )
+
         return f"""
 ¡Ya falta poco!
 
 {greeting}
 
-¡Gracias por registrarte en Tienda Bolsillo!
+¡Gracias por registrarte en {brand}!
 
-Para completar tu registro, por favor ingresa el siguiente código de verificación en la aplicación:
+Para completar tu registro, por favor ingresa el siguiente código de verificación en {location}:
 
 {code}
 
-Por tu seguridad, este código expirará en {expiration_hours} horas.
+Por tu seguridad, este código expirará en {expiration}.
 
-Si estás en tu celular, también puedes abrir este link para autocompletar el
-código en la app: {self.api_public_base_url}/verify?code={code}
-
----
+{mobile_link}---
 Bienvenido/a, a la experiencia de comercio digital en venta social.
 ---
 
@@ -548,7 +556,7 @@ Si no solicitaste este registro, puedes ignorar el correo.
 Confidencialidad y Cumplimiento Legal:
 La información contenida en este mensaje es confidencial y para uso exclusivo de su destinatario. Se prohíbe su distribución o copia total o parcial sin autorización previa de www.tiendabolsillo.com Este mensaje cumple con la Ley de Comercio Electrónico, Firmas Electrónicas y Mensajes de Datos, y su Reglamento vigente en Ecuador. Las opiniones expresadas que no correspondan al modelo de negocio son responsabilidad exclusiva del remitente.
 
-© 2026 Tienda Bolsillo. Todos los derechos reservados.
+© 2026 {brand}. Todos los derechos reservados.
         """
 
     def _send_email_request(self, payload: dict) -> bool:
@@ -569,6 +577,9 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
         api_url = self._require_str(self.api_url, "SMTP_EMAIL_API_URL")
         api_key = self._require_str(self.api_key, "SMTP_EMAIL_API_KEY")
         
+        if getattr(self, "durable_delivery", False):
+            return self._send_durable_request(payload)
+
         max_retries = 3
         timeout_seconds = 30  # Aumentado de 10 a 30 segundos
         
@@ -591,19 +602,19 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     try:
                         response_data = response.json()
                     except ValueError:
-                        raise SMTPEmailError(f"Respuesta no válida del proveedor: {response.text}")
+                        raise SMTPEmailError("Respuesta no válida del proveedor de correo.") from None
 
                     # SMTP2GO responde con data.succeeded > 0 cuando hay éxito
                     succeeded = response_data.get("data", {}).get("succeeded", 0)
                     if succeeded and succeeded > 0:
-                        logger.info(f"✅ SMTP2GO aceptó el envío en intento {attempt}", extra={"provider_response": response_data})
+                        logger.info(f"✅ SMTP2GO aceptó el envío en intento {attempt}")
                         return True
                     else:
                         error_msg = response_data.get("data", {}).get("errors") or response_data
-                        logger.error(f"❌ SMTP2GO rechazó el envío en intento {attempt}", extra={"provider_response": response_data})
-                        raise SMTPEmailError(f"SMTP2GO rechazó el email: {error_msg}")
+                        logger.error(f"❌ SMTP2GO rechazó el envío en intento {attempt}")
+                        raise SMTPEmailError("SMTP2GO rechazó el envío de correo.")
                 else:
-                    logger.error(f"❌ Error HTTP {response.status_code} en intento {attempt}", extra={"status_code": response.status_code, "response_text": response.text})
+                    logger.error(f"❌ Error HTTP {response.status_code} en intento {attempt}", extra={"status_code": response.status_code})
                     
                     if response.status_code >= 500 and attempt < max_retries:
                         wait_time = 2 ** (attempt - 1)  # Backoff exponencial: 1s, 2s, 4s
@@ -611,10 +622,10 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                         time.sleep(wait_time)
                         continue
                     
-                    raise SMTPEmailError(f"Error HTTP {response.status_code}: {response.text}")
+                    raise SMTPEmailError(f"El proveedor de correo respondió HTTP {response.status_code}.")
                     
             except requests.exceptions.Timeout as e:
-                logger.warning(f"⏱️ Timeout en intento {attempt}/{max_retries}: {e!s}")
+                logger.warning("Tiempo de espera agotado en intento %s/%s",attempt,max_retries)
                 if attempt < max_retries:
                     wait_time = 2 ** (attempt - 1)
                     logger.warning(f"Esperando {wait_time}s antes del reintento {attempt + 1}...")
@@ -624,7 +635,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     raise SMTPEmailError(f"Timeout al conectar con SMTP2GO después de {max_retries} intentos")
                     
             except requests.exceptions.ConnectionError as e:
-                logger.warning(f"🔗 Error de conexión en intento {attempt}/{max_retries}: {e!s}")
+                logger.warning("Error de conexión en intento %s/%s",attempt,max_retries)
                 if attempt < max_retries:
                     wait_time = 2 ** (attempt - 1)
                     logger.warning(f"Esperando {wait_time}s antes del reintento {attempt + 1}...")
@@ -632,6 +643,31 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                     continue
                 else:
                     raise SMTPEmailError(f"Error de conexión con SMTP2GO después de {max_retries} intentos")
+
+    def _send_durable_request(self, payload):
+        try:
+            response = requests.post(self.api_url, json=payload, headers={
+                "Content-Type": "application/json", "Accept": "application/json",
+                "X-Smtp2go-Api-Key": self.api_key,
+            }, timeout=30)
+        except requests.exceptions.ConnectTimeout:
+            raise DurableEmailError("safe_retry", "connect_timeout") from None
+        except requests.exceptions.RequestException:
+            raise DurableEmailError("uncertain", "response_unknown") from None
+        if response.status_code == 429:
+            raise DurableEmailError("safe_retry", "rate_limited")
+        if response.status_code >= 500:
+            raise DurableEmailError("uncertain", f"provider_http_{response.status_code}")
+        if response.status_code != 200:
+            raise DurableEmailError("failed", f"provider_http_{response.status_code}")
+        try:
+            data = response.json().get("data", {})
+        except (ValueError, AttributeError):
+            raise DurableEmailError("uncertain", "invalid_response") from None
+        if data.get("succeeded", 0) > 0:
+            self.last_provider_id = str(data.get("email_id") or "")[:200] or None
+            return True
+        raise DurableEmailError("failed", "provider_rejected")
 
     def _send_gmail_smtp(
         self,
@@ -689,14 +725,14 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 server.ehlo()
                 server.login(username, password)
                 server.sendmail(from_email, [to_email], msg.as_string())
-            logger.info("Gmail SMTP aceptó el envío", extra={"to": to_email})
+            logger.info("Gmail SMTP aceptó el envío")
             return True
         except smtplib.SMTPAuthenticationError:
             raise SMTPEmailError("Autenticación SMTP fallida: verifica App Password y 2FA en Gmail")
         except smtplib.SMTPException as e:
-            raise SMTPEmailError(f"Error SMTP de Gmail: {e!s}")
+            raise SMTPEmailError("No se pudo completar el envío por SMTP.") from None
         except requests.exceptions.RequestException as e:
-            raise SMTPEmailError(f"Error en la solicitud HTTP: {e!s}")
+            raise SMTPEmailError("No se pudo completar la solicitud al proveedor de correo.") from None
 
 
     def send_plain_email(
@@ -705,6 +741,8 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
         subject: str,
         text_body: str,
         html_body: str | None = None,
+        *,
+        inline_logo: bool = False,
     ) -> bool:
         """Envía un correo simple a través del proveedor configurado (SMTP2GO o Gmail)."""
         resolved_html = html_body or f"<pre style='font-family:Arial,sans-serif;white-space:pre-wrap'>{text_body}</pre>"
@@ -715,7 +753,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 subject=subject,
                 html_body=resolved_html,
                 text_body=text_body,
-                inline_logo=False,
+                inline_logo=inline_logo,
             )
         from_email = self._require_str(self.from_email, "SMTP_EMAIL_FROM")
         from_name = self._require_str(self.from_name, "SMTP_EMAIL_FROM_NAME")
@@ -726,6 +764,7 @@ La información contenida en este mensaje es confidencial y para uso exclusivo d
                 "subject": subject,
                 "html_body": resolved_html,
                 "text_body": text_body,
+                **({"inlines": [self._smtp2go_logo_inline()]} if inline_logo else {}),
             }
         )
 

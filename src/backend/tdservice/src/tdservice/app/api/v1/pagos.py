@@ -13,6 +13,7 @@ from tdservice.app.core.security import (
 )
 from tdservice.app.models import Usuario
 from tdservice.app.models.Proveedor import LocalProveedor
+from tdservice.app.models.PagoChas import PagoChas
 from tdservice.app.models.Suscripcion import HistorialPago, Plan, SuscripcionNegocio
 from tdservice.app.schemas.pagos import (
     AdminHistorialItem,
@@ -24,6 +25,11 @@ from tdservice.app.schemas.pagos import (
     VerifyPaymentResponse,
 )
 from tdservice.app.services.deuna_service import DeunaService
+from tdservice.app.services.subscription_notifications import (
+    dispatch_post_commit_push,
+    queue_payment_confirmed_notification,
+    queue_payment_status_notification,
+)
 from tdservice.app.utils.subscription_billing import subscription_total
 from tdservice.app.utils.subscription_alerts import subscription_warning
 from tdservice.app.utils.launch_bonus import resolve_subscription_local, record_local_activation, confirm_local_payment
@@ -118,6 +124,7 @@ async def verify_payment(
     if estado_deuna == "APPROVED":
         try:
             result = confirm_local_payment(db, historial.id, proveedor.id)
+            notif_payload = queue_payment_confirmed_notification(db, historial.id)
         except PermissionError as exc:
             db.rollback()
             raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -125,11 +132,18 @@ async def verify_payment(
             db.rollback()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         db.commit()
+        dispatch_post_commit_push(notif_payload)
         return VerifyPaymentResponse(status="APPROVED", mensaje="Pago exitoso, suscripción del local activada.", suscripcion_activada=True, **result)
     else:
-        historial.estado_pago = estado_deuna or "REJECTED"
+        previous_status = historial.estado_pago
+        next_status = estado_deuna or "REJECTED"
+        historial.estado_pago = next_status
+        notif_payload = None
+        if next_status in ("REJECTED", "REVERSED", "REFUNDED") and previous_status != next_status:
+            notif_payload = queue_payment_status_notification(db, historial.id, next_status)
         db.commit()
-        
+        dispatch_post_commit_push(notif_payload)
+
         return VerifyPaymentResponse(
             status=estado_deuna or "UNKNOWN",
             mensaje=f"El pago se encuentra en estado: {estado_deuna}",
@@ -211,15 +225,27 @@ async def admin_get_historial(
     _: object = Depends(require_permission("suscripciones", AccionCLAD.LISTAR)),
 ):
     # Obtenemos el historial de pagos ordenado por los mas recientes
-    historial = db.query(HistorialPago).order_by(HistorialPago.created_at.desc()).all()
+    from tdservice.app.models.PagoTarjeta import PagoTarjeta
+    historial = (
+        db.query(HistorialPago, PagoChas.referencia, PagoTarjeta.referencia)
+        .outerjoin(PagoChas, PagoChas.historial_id == HistorialPago.id)
+        .outerjoin(PagoTarjeta, PagoTarjeta.historial_id == HistorialPago.id)
+        .order_by(HistorialPago.created_at.desc())
+        .all()
+    )
     resultado = []
-    for h in historial:
+    for h, chas_reference, card_reference in historial:
         proveedor_nombre = "Desconocido"
         if h.suscripcion and h.suscripcion.proveedor:
             proveedor_nombre = h.suscripcion.proveedor.nombre_comercial or f"Proveedor {h.suscripcion.proveedor.id}"
         
+        tx_id = (
+            f"CHAS-{chas_reference}" if chas_reference
+            else f"CARD-{card_reference}" if card_reference
+            else h.transaccion_id_deuna or "Desconocido"
+        )
         resultado.append(AdminHistorialItem(
-            transaccion_id=h.transaccion_id_deuna or "Desconocido",
+            transaccion_id=tx_id,
             proveedor_nombre=proveedor_nombre,
             monto=h.monto,
             estado_pago=h.estado_pago,

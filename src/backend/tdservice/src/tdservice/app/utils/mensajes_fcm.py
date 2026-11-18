@@ -43,6 +43,10 @@ class NotificationTypeEnum(str, enum.Enum):
     TRANSFER_PROPOSED        = "TRANSFER_PROPOSED"
     TRANSFER_RESOLVED        = "TRANSFER_RESOLVED"
     TRANSFER_UNATTENDED      = "TRANSFER_UNATTENDED"
+    SUBSCRIPTION_PAYMENT_CONFIRMED = "SUBSCRIPTION_PAYMENT_CONFIRMED"
+    SUBSCRIPTION_PAYMENT_REJECTED  = "SUBSCRIPTION_PAYMENT_REJECTED"
+    SUBSCRIPTION_PAYMENT_REFUNDED  = "SUBSCRIPTION_PAYMENT_REFUNDED"
+    SUBSCRIPTION_EXPIRATION_REMINDER = "SUBSCRIPTION_EXPIRATION_REMINDER"
 
 
 MESSAGES = {
@@ -428,6 +432,51 @@ MESSAGES = {
             "solicitud_id": ":solicitud_id",
             "offer_id": ":offer_id",
             "screen": "SolicitudDetalleScreen",
+        },
+    },
+    NotificationTypeEnum.SUBSCRIPTION_PAYMENT_CONFIRMED: {
+        "title": "Pago confirmado y plan activado",
+        "body": "Local :local_nombre: tu plan :plan_nombre está activo hasta el :fecha_fin.",
+        "data": {
+            "type": "SUBSCRIPTION_PAYMENT_CONFIRMED",
+            "payment_id": ":payment_id",
+            "local_id": ":local_id",
+            "screen": "SubscriptionScreen",
+            "target_route": "/subscription",
+        },
+    },
+    NotificationTypeEnum.SUBSCRIPTION_PAYMENT_REJECTED: {
+        "title": "Pago de suscripción rechazado",
+        "body": ":detalle",
+        "data": {
+            "type": "SUBSCRIPTION_PAYMENT_REJECTED",
+            "payment_id": ":payment_id",
+            "local_id": ":local_id",
+            "screen": "SubscriptionScreen",
+            "target_route": "/subscription",
+        },
+    },
+    NotificationTypeEnum.SUBSCRIPTION_PAYMENT_REFUNDED: {
+        "title": "Pago de suscripción reversado",
+        "body": "Se reportó un reverso para el pago del local :local_nombre. Revisa tu suscripción.",
+        "data": {
+            "type": "SUBSCRIPTION_PAYMENT_REFUNDED",
+            "payment_id": ":payment_id",
+            "local_id": ":local_id",
+            "screen": "SubscriptionScreen",
+            "target_route": "/subscription",
+        },
+    },
+    NotificationTypeEnum.SUBSCRIPTION_EXPIRATION_REMINDER: {
+        "title": "Vencimiento de tu suscripción",
+        "body": "Local :local_nombre: :detalle",
+        "data": {
+            "type": "SUBSCRIPTION_EXPIRATION_REMINDER",
+            "subscription_id": ":subscription_id",
+            "local_id": ":local_id",
+            "umbral": ":umbral",
+            "screen": "SubscriptionScreen",
+            "target_route": "/subscription",
         },
     },
 }

@@ -1,0 +1,22 @@
+test_approved_notice_is_queued_by_real_backend_approval (observations_qa.ObservationsDeliveryTests.test_approved_notice_is_queued_by_real_backend_approval) ... ok
+test_closed_request_cannot_receive_new_observations (observations_qa.ObservationsDeliveryTests.test_closed_request_cannot_receive_new_observations) ... ok
+test_concurrent_resend_only_one_commits (observations_qa.ObservationsDeliveryTests.test_concurrent_resend_only_one_commits) ... ok
+test_connection_timeout_can_retry_and_accepted_mail_is_not_sent_again (observations_qa.ObservationsDeliveryTests.test_connection_timeout_can_retry_and_accepted_mail_is_not_sent_again) ... ok
+test_failed_mail_preserves_observation_and_retry_uses_same_notice (observations_qa.ObservationsDeliveryTests.test_failed_mail_preserves_observation_and_retry_uses_same_notice) ... ok
+test_interrupted_delivery_becomes_uncertain (observations_qa.ObservationsDeliveryTests.test_interrupted_delivery_becomes_uncertain) ... ok
+test_notice_is_rendered_with_fragment_reference_not_credentials (observations_qa.ObservationsDeliveryTests.test_notice_is_rendered_with_fragment_reference_not_credentials) ... ok
+test_notice_link_belongs_to_recipient_and_requires_session (observations_qa.ObservationsDeliveryTests.test_notice_link_belongs_to_recipient_and_requires_session) ... ok
+test_notice_link_expiration_tampering_and_missing_notice (observations_qa.ObservationsDeliveryTests.test_notice_link_expiration_tampering_and_missing_notice) ... ok
+test_observation_persisted_and_repeat_is_idempotent (observations_qa.ObservationsDeliveryTests.test_observation_persisted_and_repeat_is_idempotent) ... ok
+test_only_observed_fields_can_change_and_resend_is_not_approval (observations_qa.ObservationsDeliveryTests.test_only_observed_fields_can_change_and_resend_is_not_approval) ... ok
+test_permissions_foreign_data_and_closed_session (observations_qa.ObservationsDeliveryTests.test_permissions_foreign_data_and_closed_session) ... ok
+test_queue_rollback_and_event_uniqueness (observations_qa.ObservationsDeliveryTests.test_queue_rollback_and_event_uniqueness) ... ok
+test_timeout_after_acceptance_never_blindly_resends (observations_qa.ObservationsDeliveryTests.test_timeout_after_acceptance_never_blindly_resends) ... ok
+test_transaction_rollback_preserves_consistency (observations_qa.ObservationsDeliveryTests.test_transaction_rollback_preserves_consistency) ... ok
+test_unconfirmed_or_wrong_account_events_cannot_be_queued (observations_qa.ObservationsDeliveryTests.test_unconfirmed_or_wrong_account_events_cannot_be_queued) ... ok
+test_worker_recovers_pending_after_restart_and_claims_once (observations_qa.ObservationsDeliveryTests.test_worker_recovers_pending_after_restart_and_claims_once) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 2.893s
+
+OK

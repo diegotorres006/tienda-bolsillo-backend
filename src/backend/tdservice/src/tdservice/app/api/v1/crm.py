@@ -1,5 +1,7 @@
 import json
+from uuid import uuid4
 import logging
+from tdservice.app.services.business_email_outbox import enqueue_business_email
 from datetime import datetime
 from typing import Any
 
@@ -23,12 +25,20 @@ from tdservice.app.models import (
 )
 from tdservice.app.models.enums import EstadoSolicitudActualizacionEnum, TipoPersonaEnum
 from tdservice.app.models.Suscripcion import HistorialPago, SuscripcionNegocio
+from tdservice.app.services.business_registration_email import (
+    correction_email_label,
+)
 from tdservice.app.services.identity_update_service import (
     IIdentityUpdateService,
     get_identity_update_service,
 )
 from tdservice.app.services.notificacion_service import NotificacionService
 from tdservice.app.utils.audit_log import record_audit_log
+from tdservice.app.services.subscription_notifications import (
+    dispatch_post_commit_push,
+    queue_payment_confirmed_notification,
+    queue_payment_status_notification,
+)
 from tdservice.app.utils.launch_bonus import confirm_local_payment
 
 logger = logging.getLogger(__name__)
@@ -321,6 +331,7 @@ def revisar_campos_crm(
     solicitud_id: int,
     body: CrmReviewFieldsRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Usuario = Depends(require_permission("crm", AccionCLAD.ACTUALIZAR)),
 ):
@@ -338,7 +349,7 @@ def revisar_campos_crm(
 
     base_campos = _derive_base_campos(sol)
     seg = db.execute(
-        text("SELECT id, crm_estado, historial_json FROM crm_solicitud_seguimiento WHERE solicitud_id = :sid"),
+        text("SELECT id, crm_estado, historial_json, campos_json FROM crm_solicitud_seguimiento WHERE solicitud_id = :sid"),
         {"sid": solicitud_id},
     ).mappings().first()
     prev_state = seg["crm_estado"] if seg else "EN_REVISION"
@@ -380,11 +391,14 @@ def revisar_campos_crm(
             detail="Marca al menos un campo como OBSERVADO para emitir observaciones.",
         )
 
+    if seg and prev_state == 'OBSERVADA' and seg['campos_json'] == updated_campos:
+        return {'ok': True, 'crm_estado': prev_state, 'campos': updated_campos, 'historial': historial}
+
     new_state = "OBSERVADA"
     summary_reason = "; ".join(observed_reasons)
     historial.append(
         {
-            "id": f"HIST-{int(datetime.now().timestamp() * 1000)}",
+            "id": f"HIST-{uuid4()}",
             "fecha": datetime.now().isoformat(),
             "responsable": admin.email,
             "rol": ",".join(r.rol.value for r in admin.roles if r.activo) or "SOPORTE_VENTAS",
@@ -428,6 +442,17 @@ def revisar_campos_crm(
         registro_id=solicitud_id,
         request=request,
     )
+    if sol.proveedor:
+        enqueue_business_email(
+            db, sol.proveedor.usuario_id, sol.proveedor.usuario.email, "observed", solicitud_id,
+            revision=historial[-1]['id'],
+            details=tuple(
+                (correction_email_label(item["etiqueta"]), item["motivoObservacion"])
+                for item in updated_campos
+                if item["estado"] == "OBSERVADO"
+            ),
+        )
+
     db.commit()
 
     target_uid = sol.proveedor.usuario_id if sol.proveedor else (sol.cliente.usuario_id if sol.cliente else None)
@@ -518,6 +543,7 @@ def aprobar_pago_crm(
     historial = db.query(HistorialPago).filter(HistorialPago.id == pago_id).with_for_update().first()
     if not historial or not historial.suscripcion:
         raise HTTPException(status_code=404, detail="Pago no encontrado")
+    was_approved = historial.estado_pago == "APPROVED"
     proveedor_id = historial.suscripcion.proveedor_id
     try:
         result = confirm_local_payment(db, historial.id, proveedor_id)
@@ -529,6 +555,7 @@ def aprobar_pago_crm(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     historial.transaccion_id_deuna = body.transaccion_confirmada.strip()
+    notif_payload = None if was_approved else queue_payment_confirmed_notification(db, historial.id)
     record_audit_log(
         db,
         usuario_id=admin.id,
@@ -538,6 +565,7 @@ def aprobar_pago_crm(
         request=request,
     )
     db.commit()
+    dispatch_post_commit_push(notif_payload)
     return {"ok": True, "pago_id": pago_id, **result}
 
 
@@ -555,7 +583,11 @@ def rechazar_pago_crm(
     if historial.estado_pago == "APPROVED":
         raise HTTPException(status_code=409, detail="No se puede rechazar un pago ya aprobado")
 
+    was_rejected = historial.estado_pago == "REJECTED"
     historial.estado_pago = "REJECTED"
+    notif_payload = None if was_rejected else queue_payment_status_notification(
+        db, historial.id, "REJECTED", reason=body.motivo
+    )
     record_audit_log(
         db,
         usuario_id=admin.id,
@@ -565,4 +597,5 @@ def rechazar_pago_crm(
         request=request,
     )
     db.commit()
+    dispatch_post_commit_push(notif_payload)
     return {"ok": True, "pago_id": pago_id, "estado_pago": "REJECTED"}

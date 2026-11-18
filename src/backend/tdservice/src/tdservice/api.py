@@ -45,6 +45,7 @@ from tdservice.app.jobs import (
 )
 
 from tdservice.app.jobs.subscription_reminders_job import subscription_reminders_worker
+from tdservice.app.services.chas_checkout import chas_reconciliation_worker
 
 _tdservice_logger = logging.getLogger("tdservice")
 if not _tdservice_logger.handlers:
@@ -115,6 +116,7 @@ async def lifespan(app: FastAPI):
             expired_reservations_worker,
             delivery_reminders_worker,
             subscription_reminders_worker,
+            chas_reconciliation_worker,
             expired_accepted_chats_worker,
             cleanup_notifications_worker,
             cleanup_request_images_worker,
@@ -123,6 +125,9 @@ async def lifespan(app: FastAPI):
             escalamiento_traspaso_worker,
         )
         all_tasks = [asyncio.create_task(worker()) for worker in workers]
+    if _env_bool("BUSINESS_EMAIL_WORKER_ENABLED", workers_enabled):
+        from tdservice.app.services.business_email_outbox import business_email_worker
+        all_tasks.append(asyncio.create_task(business_email_worker()))
     try:
         yield
     finally:

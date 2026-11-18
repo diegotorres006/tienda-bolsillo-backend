@@ -32,6 +32,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -282,6 +283,7 @@ async def submit_cliente_identity_update(
 )
 async def submit_proveedor_identity_update(
     proveedor_id: int,
+    background_tasks: BackgroundTasks,
     payload: str = Form(
         ...,
         description=(
@@ -360,7 +362,7 @@ async def submit_proveedor_identity_update(
         docs_map[TipoDocumentoEnum.FOTOS_ESTABLECIMIENTO] = documento_fotos_establecimiento
 
     try:
-        return identity_update_service.submit_actualizacion_proveedor(
+        result = identity_update_service.submit_actualizacion_proveedor(
             db=db,
             proveedor_id=proveedor_id,
             pre_ruc=pre_ruc,
@@ -382,6 +384,7 @@ async def submit_proveedor_identity_update(
             cuenta_email=cuenta_email,
             documentos=docs_map,
         )
+        return result
     except HTTPException:
         raise
     except Exception as exc:
@@ -430,6 +433,10 @@ def get_my_provider_solicitudes(
 async def reenviar_correcciones_proveedor(
     solicitud_id: int,
     request: Request,
+<<<<<<< HEAD
+=======
+    background_tasks: BackgroundTasks,
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
     db: Session = Depends(get_db),
     identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
     current_user: Usuario = Depends(get_current_user),
@@ -638,3 +645,27 @@ def admin_reject_solicitud(
         raise HTTPException(status_code=code, detail=exc.message)
     except DatabaseError as exc:
         raise HTTPException(status_code=500, detail=exc.message)
+
+
+@router.get('/admin/{solicitud_id}/document-versions')
+def admin_document_versions(solicitud_id: int, db: Session=Depends(get_db),
+    admin: Usuario=Depends(require_permission('mesa_ayuda',AccionCLAD.LISTAR))):
+    return [dict(row) for row in db.execute(text("""
+        SELECT id,documento_id,author_usuario_id,revision,filename,mime_type,created_at
+        FROM identity_document_revisions WHERE solicitud_id=:sid ORDER BY id
+    """),{'sid':solicitud_id}).mappings()]
+
+
+@router.get('/admin/{solicitud_id}/document-version/{version_id}')
+def admin_document_version(solicitud_id: int, version_id: int, db: Session=Depends(get_db),
+    admin: Usuario=Depends(require_permission('mesa_ayuda',AccionCLAD.LISTAR))):
+    row=db.execute(text("""
+        SELECT filename,mime_type,content FROM identity_document_revisions
+        WHERE solicitud_id=:sid AND id=:vid
+    """),{'sid':solicitud_id,'vid':version_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404,'Versión de documento no encontrada.')
+    return Response(content=bytes(row['content']),media_type=row['mime_type'],headers={
+        'Content-Disposition':f'attachment; filename="{_safe_content_disposition_filename(row["filename"])}"',
+        'Cache-Control':'no-store',
+    })

@@ -1,0 +1,11 @@
+{
+  "database": "mi_app_db",
+  "server": "100.96.1.2",
+  "migration": "121",
+  "status": "applied",
+  "tables": [
+    "business_email_outbox",
+    "identity_document_revisions"
+  ],
+  "existing_data": "preserved"
+}

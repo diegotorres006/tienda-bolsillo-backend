@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
@@ -71,6 +71,7 @@ def verify_business_email_code(
     status_code=status.HTTP_201_CREATED,
 )
 def complete_business_registration(
+    background_tasks: BackgroundTasks,
     email: str = Form(...),
     verification_proof: str = Form(...),
     signup_payload: str = Form(...),
@@ -88,10 +89,11 @@ def complete_business_registration(
         documento_nombramiento=documento_nombramiento,
         documento_fotos_establecimiento=documento_fotos_establecimiento,
     )
-    return BusinessEmailVerificationService().complete_registration(
+    result = BusinessEmailVerificationService().complete_registration(
         db=db,
         email=email,
         verification_proof=verification_proof,
         signup_payload=signup_payload,
         documentos=documentos,
     )
+    return result

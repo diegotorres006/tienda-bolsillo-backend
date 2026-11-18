@@ -9,7 +9,8 @@ class IEmailService(ABC):
 
     @abstractmethod
     def send_verification_email(
-        self, email: str, code: str, user_name: str | None = None
+        self, email: str, code: str, user_name: str | None = None,
+        *, expires_in_minutes: int | None = None,
     ) -> bool: ...
 
     @abstractmethod

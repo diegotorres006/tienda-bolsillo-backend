@@ -76,3 +76,7 @@ class SolicitudActualizacionDetailSchema(SolicitudActualizacionSchema):
     """Versión extendida que incluye los documentos staging adjuntos."""
     documentos: list[DocumentoStagingSchema] = []
     correccion_pendiente: CorreccionPendienteSchema | None = None
+<<<<<<< HEAD
+=======
+    historial: list[dict] = []
+>>>>>>> c38899b21197de7c058099c65ab93661eecfa763
