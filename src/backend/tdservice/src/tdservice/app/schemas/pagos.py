@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -9,11 +10,16 @@ class CheckoutRequest(BaseModel):
     # proveedor_id NO viaja aqui -- se deriva del JWT (Depends(get_current_user)
     # + get_provider) para que un proveedor no pueda iniciar/pisar el pago de otro.
     plan_id: int = Field(..., description="ID del plan que desea adquirir")
+    request_id: UUID | None = Field(default=None, description="Clave estable para reintentar el mismo intento sin crear otro cobro")
     
 class CheckoutResponse(BaseModel):
     local_id: int
-    transaction_id: str = Field(..., description="ID de la transacción generado por Deuna")
+    transaction_id: str = Field(..., description="Referencia única generada por Tienda Bolsillo")
     deeplink: str = Field(..., description="Enlace de pago para redirigir al usuario")
+    amount: Decimal
+    status: str
+    expires_at: datetime | None = None
+    suscripcion_activada: bool = False
     
 class VerifyPaymentRequest(BaseModel):
     transaction_ref: str = Field(..., description="Referencia interna de la transacción (creada por nuestro backend)")
@@ -40,8 +46,12 @@ class AdminSuscripcionItem(BaseModel):
 class AdminHistorialItem(BaseModel):
     transaccion_id: str
     proveedor_nombre: str
+    local_nombre: str | None = None
+    plan_nombre: str | None = None
+    gateway: str
     monto: Decimal
     estado_pago: str
+    provider_status: str | None = None
     fecha_creacion: datetime
 
 

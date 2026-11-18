@@ -75,6 +75,10 @@ class LocalPostgresTests(unittest.TestCase):
         for name in ('114_bono_lanzamiento_45_dias.sql','115_suscripciones_por_local.sql','115_suscripciones_por_local.sql'):
             with cls.engine.connect().execution_options(isolation_level='AUTOCOMMIT') as db:
                 db.exec_driver_sql((migrations/name).read_text(encoding='utf-8'))
+        for name in ('120_chas_subscription_payments.sql','123_card_subscription_payments.sql','124_deuna_subscription_payments.sql'):
+            with cls.engine.connect() as db:
+                db.exec_driver_sql((migrations/name).read_text(encoding='utf-8'))
+                db.commit()
         # Importar modelos reales sin ejecutar el __init__ que arranca la API.
         package_spec=importlib.util.spec_from_file_location('tdservice',ROOT/'src/tdservice/__init__.py')
         sys.modules['tdservice']=importlib.util.module_from_spec(package_spec)
@@ -107,14 +111,21 @@ class LocalPostgresTests(unittest.TestCase):
 
     def test_02_real_checkout_verify_and_retry_with_fake_gateway(self):
         class Gateway:
-            async def request_payment(self,**kwargs):return {'deeplink':'https://example.invalid/test-payment'}
-            async def verify_payment(self,**kwargs):return {'status':'APPROVED'}
+            async def request_payment(self,**kwargs):return {'deeplink':'https://pagos.deunaapp.com/test-payment'}
+            async def verify_payment(self,**kwargs):return {
+                'status':'APPROVED','internalTransactionReference':kwargs['transaction_ref'],
+                'amount':'5.74','currency':'USD',
+            }
         user=types.SimpleNamespace(proveedor_operado=types.SimpleNamespace(id=4),local_operado_id=None)
         from tdservice.app.schemas.pagos import CheckoutRequest,VerifyPaymentRequest
         with patch.object(self.pagos,'DeunaService',Gateway):
             with Session(self.engine) as db:
-                checkout=asyncio.run(self.pagos.checkout(CheckoutRequest(plan_id=2,local_id=40),user,db))
+                request_id=uuid4()
+                checkout=asyncio.run(self.pagos.checkout(CheckoutRequest(plan_id=2,local_id=40,request_id=request_id),user,db))
                 self.assertEqual(checkout.local_id,40)
+                self.assertEqual(asyncio.run(self.pagos.checkout(
+                    CheckoutRequest(plan_id=2,local_id=40,request_id=request_id),user,db
+                )).transaction_id,checkout.transaction_id)
                 # Abrir checkout no cambia a Premium antes de que se confirme el pago.
                 self.assertEqual(db.execute(text('SELECT plan_id FROM suscripciones WHERE local_id=40')).scalar_one(),1)
                 result=asyncio.run(self.pagos.verify_payment(VerifyPaymentRequest(transaction_ref=checkout.transaction_id),user,db))
@@ -157,7 +168,7 @@ class LocalPostgresTests(unittest.TestCase):
 
     def test_05_rejected_payment_keeps_trial_and_other_local_is_forbidden(self):
         class Gateway:
-            async def request_payment(self,**kwargs):return {'deeplink':'https://example.invalid/test-payment'}
+            async def request_payment(self,**kwargs):return {'deeplink':'https://pagos.deunaapp.com/test-payment'}
             async def verify_payment(self,**kwargs):return {'status':'REJECTED'}
         from fastapi import HTTPException
         from tdservice.app.schemas.pagos import CheckoutRequest,VerifyPaymentRequest

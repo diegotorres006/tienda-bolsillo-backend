@@ -67,6 +67,7 @@ from tdservice.app.models.Notificacion import Notificacion, TipoNotificacion
 from tdservice.app.models.NotificacionDeliveryTrace import NotificacionDeliveryTrace
 from tdservice.app.models.Oferta import DetalleOferta, Oferta
 from tdservice.app.models.PagoChas import PagoChas, SolicitudPagoChas
+from tdservice.app.models.PagoDeuna import EventoPagoDeuna, PagoDeuna, SolicitudPagoDeuna
 from tdservice.app.models.PagoTarjeta import PagoTarjeta, SolicitudPagoTarjeta
 from tdservice.app.models.ParametroSistema import ParametroSistema
 from tdservice.app.models.ProformaOferta import ProformaOferta
@@ -147,6 +148,7 @@ __all__ = [
     "NotificacionDeliveryTrace",
     "Oferta",
     "PagoChas",
+    "PagoDeuna",
     "PagoTarjeta",
     "ParametroSistema",
     "Parroquia",
