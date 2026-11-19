@@ -433,10 +433,7 @@ def get_my_provider_solicitudes(
 async def reenviar_correcciones_proveedor(
     solicitud_id: int,
     request: Request,
-<<<<<<< HEAD
-=======
     background_tasks: BackgroundTasks,
->>>>>>> c38899b21197de7c058099c65ab93661eecfa763
     db: Session = Depends(get_db),
     identity_update_service: IIdentityUpdateService = Depends(get_identity_update_service),
     current_user: Usuario = Depends(get_current_user),
