@@ -1,0 +1,565 @@
+{
+  "source": "VPS PostgreSQL 17; consistent pg_dump snapshot",
+  "production_migrations_applied": false,
+  "network": "none",
+  "migrations": [
+    {
+      "file": "114_bono_lanzamiento_45_dias.sql",
+      "sha256": "4c1c3c740bf128363bab9c9e685cbcc5ed10d215952894cbb7da9140f19476ea",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {
+        "planes": {
+          "before": 4,
+          "after": 4,
+          "original_rows_missing_or_changed": 1,
+          "new_or_changed_rows": 1
+        }
+      }
+    },
+    {
+      "file": "115_suscripciones_por_local.sql",
+      "sha256": "252868cd2351c8b53bb2c1e8661e84527b2562eb2727c4a20a814c6f78dc3f83",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "116_business_email_verification.sql",
+      "sha256": "a1a80a4ada054bd507d81e76950652022253c9c328152ab31d0997e6f1613c18",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "117_password_resets_timestamptz.sql",
+      "sha256": "0438ccced042b8173c2e1f95827e518bc1cf04af1cca3533f17eebedcf0cead3",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {
+        "password_resets": {
+          "before": 41,
+          "after": 41,
+          "original_rows_missing_or_changed": 41,
+          "new_or_changed_rows": 41
+        }
+      }
+    },
+    {
+      "file": "118_roles_marketing_contabilidad.sql",
+      "sha256": "fd9f7a256f442ef6c13f7a55ede959d49e9fd7500e21a07fde955a2c384203e6",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "119_contacto_crm_auditoria_y_categorias.sql",
+      "sha256": "295b54e8744d5f92b470ef13c1e3f39be908b6edf8ecac855bee682fb7e27fe7",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "120_chas_subscription_payments.sql",
+      "sha256": "09b4d792933f19cb8da40c824a4aecc4fb1d70c7498704e9bb6cc71b8f90e55b",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "121_business_email_outbox.sql",
+      "sha256": "f28453d6414256af068030dbf5c7869c3d6a12d852f074b7ac5a70bce0151206",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "122_subscription_email_reminders.sql",
+      "sha256": "8b818c58f6dedf97fcd8924d05d781b8dc83dd715f9b5be4d4a401c19812ec45",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "123_card_subscription_payments.sql",
+      "sha256": "95cc988fa494e1e9ec5f36080dce22f76dd1a5d3076d9e67ee648918140a9165",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    },
+    {
+      "file": "124_deuna_subscription_payments.sql",
+      "sha256": "95dc84dd2c5215ea746c298a024e2fcd3d2eff70d4feea3a788a782863697e5c",
+      "first_application": "success",
+      "second_application": "success",
+      "repeat_data_changes": {}
+    }
+  ],
+  "backup": {
+    "path": "/root/tb-migration-rehearsal-20261119/production-before.dump",
+    "bytes": 89064059,
+    "sha256": "abd38bd40be5122b8bc5a0a7ba3117dc6754f3b05b20e63381147e0a3c13601f"
+  },
+  "restore": "success",
+  "baseline_tables": 62,
+  "baseline_counts": {
+    "bancos": 401,
+    "banners_publicidad": 11,
+    "bloqueos_usuario": 0,
+    "cadena_escalamiento": 0,
+    "calificaciones": 112,
+    "calificaciones_app": 13,
+    "cantones": 222,
+    "categorias": 19,
+    "clientes": 43,
+    "clientes_direcciones": 32,
+    "conversaciones": 100,
+    "cuenta_dispositivo": 120,
+    "cuentas": 19,
+    "detalles_oferta": 137,
+    "direcciones": 10,
+    "dispositivos": 60,
+    "dispositivos_usuario": 30,
+    "documentos": 71,
+    "email_pre_verification": 5,
+    "entregas": 92,
+    "historial_pagos": 0,
+    "imagenes": 2,
+    "imagenes_oferta": 98,
+    "imagenes_solicitudes": 102,
+    "imagenes_transferencias_bancarias": 70,
+    "invitaciones_local": 0,
+    "llamadas": 35,
+    "locales_proveedor": 27,
+    "log_actividad": 0,
+    "mensajes": 214,
+    "notas_internas_solicitud": 0,
+    "notificacion_delivery_trace": 1273,
+    "notificaciones": 207,
+    "ofertas": 137,
+    "ordenes": 0,
+    "parametros_sistema": 18,
+    "parroquias": 1254,
+    "partners": 0,
+    "password_resets": 41,
+    "planes": 4,
+    "proformas_oferta": 10,
+    "proveedor_categoria": 80,
+    "proveedores": 27,
+    "proveedores_favoritos": 1,
+    "provincias": 24,
+    "reclamos_solicitud": 145,
+    "recordatorios_entrega": 12,
+    "refresh_tokens": 296,
+    "reportes_usuario": 5,
+    "sectores": 2,
+    "solicitud_categoria": 123,
+    "solicitudes": 123,
+    "solicitudes_actualizacion_identidad": 48,
+    "solicitudes_descartadas": 10,
+    "solicitudes_proveedores_avisados": 321,
+    "suscripciones": 27,
+    "telefonos": 43,
+    "transacciones": 93,
+    "transferencias": 70,
+    "traspasos_solicitud": 0,
+    "usuarios": 71,
+    "usuarios_roles": 71
+  },
+  "status": "all_migrations_applied",
+  "preservation": {
+    "bancos": {
+      "before": 401,
+      "after": 401,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "banners_publicidad": {
+      "before": 11,
+      "after": 11,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "bloqueos_usuario": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "cadena_escalamiento": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "calificaciones": {
+      "before": 112,
+      "after": 112,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "calificaciones_app": {
+      "before": 13,
+      "after": 13,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "cantones": {
+      "before": 222,
+      "after": 222,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "categorias": {
+      "before": 19,
+      "after": 19,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "clientes": {
+      "before": 43,
+      "after": 43,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "clientes_direcciones": {
+      "before": 32,
+      "after": 32,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "conversaciones": {
+      "before": 100,
+      "after": 100,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "cuenta_dispositivo": {
+      "before": 120,
+      "after": 120,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "cuentas": {
+      "before": 19,
+      "after": 19,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "detalles_oferta": {
+      "before": 137,
+      "after": 137,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "direcciones": {
+      "before": 10,
+      "after": 10,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "dispositivos": {
+      "before": 60,
+      "after": 60,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "dispositivos_usuario": {
+      "before": 30,
+      "after": 30,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "documentos": {
+      "before": 71,
+      "after": 71,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "email_pre_verification": {
+      "before": 5,
+      "after": 5,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "entregas": {
+      "before": 92,
+      "after": 92,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "historial_pagos": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "imagenes": {
+      "before": 2,
+      "after": 2,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "imagenes_oferta": {
+      "before": 98,
+      "after": 98,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "imagenes_solicitudes": {
+      "before": 102,
+      "after": 102,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "imagenes_transferencias_bancarias": {
+      "before": 70,
+      "after": 70,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "invitaciones_local": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "llamadas": {
+      "before": 35,
+      "after": 35,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "locales_proveedor": {
+      "before": 27,
+      "after": 27,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "log_actividad": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "mensajes": {
+      "before": 214,
+      "after": 214,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "notas_internas_solicitud": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "notificacion_delivery_trace": {
+      "before": 1273,
+      "after": 1273,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "notificaciones": {
+      "before": 207,
+      "after": 207,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "ofertas": {
+      "before": 137,
+      "after": 137,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "ordenes": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "parametros_sistema": {
+      "before": 18,
+      "after": 18,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "parroquias": {
+      "before": 1254,
+      "after": 1254,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "partners": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "password_resets": {
+      "before": 41,
+      "after": 41,
+      "original_rows_missing_or_changed": 41,
+      "new_or_changed_rows": 41
+    },
+    "planes": {
+      "before": 4,
+      "after": 4,
+      "original_rows_missing_or_changed": 1,
+      "new_or_changed_rows": 1
+    },
+    "proformas_oferta": {
+      "before": 10,
+      "after": 10,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "proveedor_categoria": {
+      "before": 80,
+      "after": 80,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "proveedores": {
+      "before": 27,
+      "after": 27,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "proveedores_favoritos": {
+      "before": 1,
+      "after": 1,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "provincias": {
+      "before": 24,
+      "after": 24,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "reclamos_solicitud": {
+      "before": 145,
+      "after": 145,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "recordatorios_entrega": {
+      "before": 12,
+      "after": 12,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "refresh_tokens": {
+      "before": 296,
+      "after": 296,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "reportes_usuario": {
+      "before": 5,
+      "after": 5,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "sectores": {
+      "before": 2,
+      "after": 2,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "solicitud_categoria": {
+      "before": 123,
+      "after": 123,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "solicitudes": {
+      "before": 123,
+      "after": 123,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "solicitudes_actualizacion_identidad": {
+      "before": 48,
+      "after": 48,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "solicitudes_descartadas": {
+      "before": 10,
+      "after": 10,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "solicitudes_proveedores_avisados": {
+      "before": 321,
+      "after": 321,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "suscripciones": {
+      "before": 27,
+      "after": 27,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "telefonos": {
+      "before": 43,
+      "after": 43,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "transacciones": {
+      "before": 93,
+      "after": 93,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "transferencias": {
+      "before": 70,
+      "after": 70,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "traspasos_solicitud": {
+      "before": 0,
+      "after": 0,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "usuarios": {
+      "before": 71,
+      "after": 71,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    },
+    "usuarios_roles": {
+      "before": 71,
+      "after": 71,
+      "original_rows_missing_or_changed": 0,
+      "new_or_changed_rows": 0
+    }
+  },
+  "final_tables": 76,
+  "new_tables": [
+    "avisos_suscripcion",
+    "bonos_lanzamiento_local",
+    "business_email_outbox",
+    "business_email_verifications",
+    "crm_solicitud_seguimiento",
+    "eventos_pago_deuna",
+    "identity_document_revisions",
+    "mensajes_contacto",
+    "pagos_chas",
+    "pagos_deuna",
+    "pagos_tarjeta",
+    "solicitudes_pago_chas",
+    "solicitudes_pago_deuna",
+    "solicitudes_pago_tarjeta"
+  ],
+  "invalid_indexes": [],
+  "unvalidated_constraints": [],
+  "clone_database": "tb_rehearsal_20261119",
+  "clone_container": "tb-migration-rehearsal-20261119"
+}

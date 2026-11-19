@@ -1,0 +1,30 @@
+{
+  "password_resets": {
+    "preserved_columns": [
+      "id",
+      "usuario_id",
+      "email",
+      "intentos_fallidos",
+      "code_hash"
+    ],
+    "exact_match": true
+  },
+  "planes": {
+    "preserved_columns": [
+      "id",
+      "tipo",
+      "nombre",
+      "precio",
+      "duracion_dias",
+      "is_active",
+      "created_at"
+    ],
+    "exact_match": true
+  },
+  "password_reset_instants_preserved": true,
+  "sequences": {
+    "checked": 56,
+    "behind_maximum": []
+  },
+  "status": "success"
+}
