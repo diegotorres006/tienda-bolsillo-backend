@@ -1,9 +1,11 @@
 """Run on a disposable PostgreSQL clone named tb_subs_notif_*. Never on VPN/production."""
+import asyncio
 import os
 import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier, Event
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -122,6 +124,66 @@ class SubscriptionNotificationsPostgresTests(unittest.TestCase):
             for r in retries:
                 self.assertEqual(r.status_code, 200, r.text)
             return tx
+
+    def test_deuna_verify_releases_database_while_waiting_and_applies_only_once(self):
+        from sqlalchemy import select
+        from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
+        from tdservice.app.models.Notificacion import Notificacion
+        from tdservice.app.models.PagoDeuna import PagoDeuna
+        from tdservice.app.services.deuna_service import DeunaService
+
+        first_entered, both_entered, release = Event(), Event(), Event()
+        provider_calls = Barrier(2, action=both_entered.set, timeout=8)
+
+        class FakeDeuna(DeunaService):
+            def __init__(self):
+                pass
+
+            async def request_payment(self, **kwargs):
+                return {"deeplink": "https://pagos.deunaapp.com/pay/test"}
+
+            async def verify_payment(self, **kwargs):
+                first_entered.set()
+                await asyncio.to_thread(provider_calls.wait)
+                if not await asyncio.to_thread(release.wait, 8):
+                    raise TimeoutError("QA did not release the provider")
+                return {"status": "APPROVED"}
+
+        with patch("tdservice.app.api.v1.pagos.DeunaService", FakeDeuna):
+            checkout = self.client.post("/api/pagos/checkout", headers=self.headers[1],
+                                        json={"plan_id": self.plan_mensual_id, "local_id": self.local_matriz})
+            self.assertEqual(checkout.status_code, 200, checkout.text)
+            reference = checkout.json()["transaction_id"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                def request_verification():
+                    return self.client.post("/api/pagos/verify", headers=self.headers[1],
+                                            json={"transaction_ref": reference})
+
+                first = pool.submit(request_verification)
+                try:
+                    self.assertTrue(first_entered.wait(5))
+                    with self.Session() as db:
+                        available = db.scalar(select(PagoDeuna.referencia).where(
+                            PagoDeuna.referencia == reference,
+                        ).with_for_update(skip_locked=True))
+                        self.assertEqual(available, reference, "La consulta al proveedor retiene la fila de pago")
+                    second = pool.submit(request_verification)
+                    self.assertTrue(both_entered.wait(5), "La segunda consulta no llegó al proveedor")
+                finally:
+                    release.set()
+                    if not both_entered.is_set():
+                        provider_calls.abort()
+                responses = [first.result(10), second.result(10)]
+
+        for response in responses:
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertTrue(response.json()["suscripcion_activada"])
+        self.assertEqual(responses[0].json()["fecha_vencimiento"], responses[1].json()["fecha_vencimiento"])
+        with self.Session() as db:
+            history = db.get(PagoDeuna, reference).historial
+            self.assertEqual(history.fecha_fin_cobertura, history.suscripcion.fecha_vencimiento)
+            self.assertEqual(db.query(BusinessEmailOutbox).filter_by(usuario_id=self.uid[1], event="payment_confirmed").count(), 1)
+            self.assertEqual(db.query(Notificacion).filter_by(usuario_id=self.uid[1], type="SUBSCRIPTION_PAYMENT_CONFIRMED").count(), 1)
 
     def test_deuna_payment_confirmation_queues_once_dispatches_email_and_resolves_notice(self):
         from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox

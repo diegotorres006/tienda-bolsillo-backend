@@ -22,7 +22,7 @@ BACKGROUND_WORKERS_ENABLED=false
 | Variable | Valor predeterminado | Efecto de `false` |
 | --- | --- | --- |
 | `FIREBASE_ENABLED` | `true` | Omite la inicialización de Firebase. Los envíos web, móvil, llamada y batch no vacío lanzan `FirebaseDisabledError`; no devuelven una entrega ficticia. Un batch vacío conserva `[]`. |
-| `SEED_ADMIN_ENABLED` | `true` | No importa ni ejecuta el seed administrativo. |
+| `SEED_ADMIN_ENABLED` | `false` (desde la revisión de salida) | No importa ni ejecuta el seed administrativo. Solo puede activarse en `dev`, `development`, `local` o `test` con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` provistos por el entorno. |
 | `BACKGROUND_WORKERS_ENABLED` | `true` | No inicia ninguna de las diez tareas periódicas. |
 
 Los valores booleanos aceptados, sin distinguir mayúsculas y espacios exteriores, son `true`, `1`, `yes`, `on`, `false`, `0`, `no` y `off`. Un valor inválido impide el arranque. Cualquier desactivación exige `ENVIRONMENT=dev`, `development`, `local` o `test`; `ENV` sirve como alternativa únicamente si `ENVIRONMENT` no está definido o está vacío. Producción, staging, un entorno desconocido o la ausencia de un entorno explícito rechazan la desactivación.

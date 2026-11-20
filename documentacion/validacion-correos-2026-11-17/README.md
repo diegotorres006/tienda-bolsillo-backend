@@ -25,3 +25,11 @@
 ## Prueba local
 staging.env usa BUSINESS_PORTAL_URL=http://localhost:3000 para que los nuevos correos de prueba apunten al frontend local. HTTP solo se acepta en localhost y en entorno local/test/development. Producción requiere HTTPS.
 El código y las pruebas permanecen en rama-pasantes. No se crearon ramas nuevas.
+
+## Actualización del 20 de noviembre: historial de OTP
+
+El candidato local de `rama-pasantes` registra cada emisión en la [migración 125](../../database/migrations/125_business_email_verification_history.sql). El historial guarda correo, huella del reto, fechas y estado; no guarda el código, el reto original, la prueba de registro, la contraseña ni la respuesta del proveedor. Se conserva aunque se reenvíe el código o se complete el registro.
+
+El envío en segundo plano solo puede reclamar una emisión cuyo reto siga vigente. Una emisión vencida o sustituida termina sin fecha de intento; si ya se había reclamado, su respuesta solo modifica su propio historial. En SMTP2GO, un rechazo explícito queda como `failed` y un fallo ambiguo queda como `uncertain`, sin reintento automático. `/status` conserva la respuesta que espera la web. No se cambió el aviso de cuenta activa ni se certificó una entrega real.
+
+Aplicar 125 antes de arrancar el backend que usa este historial. El job de entrega comprueba que pueda leer la tabla antes de reemplazar el contenedor. La revisión del candidato y la aprobación del issue siguen pendientes; esta actualización no cierra el #28.

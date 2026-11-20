@@ -29,7 +29,7 @@ Aplicar también la migración **126_subscription_reminder_threshold_7.sql** ant
 
 La migración **122_subscription_email_reminders.sql** añade cinco columnas y un índice único a `business_email_outbox`; no crea otra tabla ni modifica las fechas de las suscripciones. Se aplicó dos veces en la copia local descartable para comprobar idempotencia y una vez en la base de pruebas habitual de la VPN. Se verificó que la cantidad de suscripciones y el rango de vencimientos se conservaron.
 
-No se desplegó a producción ni se hizo merge a main. En el entorno local se conservó `BACKGROUND_WORKERS_ENABLED=false`: no se activó el generador horario. `BUSINESS_EMAIL_WORKER_ENABLED` conserva su valor anterior; no se arrancaron servidores o workers durante esta validación. Para desplegar: aplicar primero migración 122, publicar frontend que entiende el local del aviso y luego habilitar los workers existentes en el entorno autorizado.
+No se desplegó a producción ni se hizo merge a main durante esta validación. En el entorno local se conservó `BACKGROUND_WORKERS_ENABLED=false` y no se activó el generador horario. `BUSINESS_EMAIL_WORKER_ENABLED` conservó su valor anterior. Para un despliegue posterior: confirmar la migración 122, aplicar la 126 y publicar el frontend que entiende el local del aviso antes de habilitar los procesos nuevos.
 
 ## Resultados
 
@@ -39,6 +39,8 @@ No se desplegó a producción ni se hizo merge a main. En el entorno local se co
 - TypeScript sin errores; revisión `git diff --check` sin errores.
 
 Evidencias: `backend-tests.txt`, `frontend-tests.txt` y `resultados.json`. La base de integración se creó desde una plantilla local y se eliminó al terminar. Frontend, persistencia y lógica son reales; **SMTP2GO y la pasarela están simulados**. No se enviaron correos nuevos ni se generaron pagos, cargos o renovaciones reales.
+
+Para repetir el backend con [el runner de recordatorios](../../scripts/run_subscription_reminders_qa.py), usa una plantilla PostgreSQL descartable (`QA_SOURCE_DATABASE=tb_qa_*` o `tb_test_*`), un puerto publicado solo en loopback (`QA_DB_PORT`) y un usuario y contraseña exclusivos de esa instancia (`QA_DB_USER`, `QA_DB_PASSWORD`). El runner no carga `staging.env`; aplica dos veces las migraciones 122 y 126 al clon. Escribe el resultado en un directorio temporal, o en `QA_REPORT_DIR` si lo especificas, sin sobrescribir las evidencias históricas por defecto.
 
 ## Fallos encontrados y corregidos
 

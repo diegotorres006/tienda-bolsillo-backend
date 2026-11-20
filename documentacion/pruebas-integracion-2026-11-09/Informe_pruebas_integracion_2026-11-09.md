@@ -96,13 +96,7 @@ Regresion del seeder, desde `backend`:
 .\src\backend\tdservice\.venv\Scripts\python.exe -m unittest discover -s test/db-tests -p test_correos_seeder.py -v
 ```
 
-Recorrido API, con backend iniciado y conectado a una base local recien preparada, sin solicitudes previas:
-
-```powershell
-.\src\backend\tdservice\.venv\Scripts\python.exe .\test\db-tests\probar_integracion_local.py
-```
-
-El recorrido conserva un expediente de evidencia y se niega a ejecutarse otra vez si ya hay solicitudes: no borra datos automaticamente. Para repetirlo, usar otro entorno local limpio o reconstruir conscientemente el contenedor de pruebas despues de respaldarlo. `-Reset` elimina sus datos. No ejecutar contra produccion.
+**Recorrido API archivado el 20 de noviembre de 2026.** El comando original ya no ejecuta pruebas ni abre conexiones. Los resultados, las capturas y la fuente histórica en Git se conservan. No se debe volver a ejecutar esa fuente: escribía por SQL y por HTTP sin comprobar que ambos destinos apuntaran a la misma base descartable. Para una nueva prueba de registro, usa el [runner de registro integral local](../../docs/qa/2026-11-20-registro-integral-local.md). Ese runner no reproduce los 59 casos de este informe.
 
 ## Evidencias visuales seleccionadas
 

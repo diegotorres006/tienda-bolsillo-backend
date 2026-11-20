@@ -110,7 +110,8 @@ class LocalPostgresTests(unittest.TestCase):
             self.assertEqual(db.execute(text('SELECT COUNT(*) FROM suscripciones WHERE proveedor_id=1')).scalar_one(),2)
 
     def test_02_real_checkout_verify_and_retry_with_fake_gateway(self):
-        class Gateway:
+        class Gateway(self.pagos.DeunaService):
+            def __init__(self): pass
             async def request_payment(self,**kwargs):return {'deeplink':'https://pagos.deunaapp.com/test-payment'}
             async def verify_payment(self,**kwargs):return {
                 'status':'APPROVED','internalTransactionReference':kwargs['transaction_ref'],
@@ -161,13 +162,19 @@ class LocalPostgresTests(unittest.TestCase):
         from tdservice.app.utils.subscription_alerts import create_subscription_reminders
         now=datetime.now()
         with Session(self.engine) as db,db.begin():
-            db.execute(text("UPDATE suscripciones SET fecha_vencimiento=:end WHERE local_id IN (40,41)"),{'end':now+timedelta(days=10)})
+            db.execute(text("INSERT INTO locales_proveedor(id,proveedor_id,tipo_local,estado) "
+                            "VALUES (46,4,'SUCURSAL','ACTIVO'), (47,4,'SUCURSAL','ACTIVO')"))
+            for local_id in (46, 47):
+                self.bonus.record_local_activation(db, local_id, 4, now)
+            db.execute(text("UPDATE suscripciones SET fecha_vencimiento=:end WHERE local_id IN (46,47)"),{'end':now+timedelta(days=10)})
+            before = db.execute(text('SELECT COUNT(*) FROM notificaciones WHERE usuario_id=4')).scalar_one()
             self.assertGreaterEqual(create_subscription_reminders(db,now),2)
             self.assertEqual(create_subscription_reminders(db,now),0)
-            self.assertEqual(db.execute(text('SELECT COUNT(*) FROM notificaciones WHERE usuario_id=4')).scalar_one(),2)
+            self.assertEqual(db.execute(text('SELECT COUNT(*) FROM notificaciones WHERE usuario_id=4')).scalar_one(),before+2)
 
     def test_05_rejected_payment_keeps_trial_and_other_local_is_forbidden(self):
-        class Gateway:
+        class Gateway(self.pagos.DeunaService):
+            def __init__(self): pass
             async def request_payment(self,**kwargs):return {'deeplink':'https://pagos.deunaapp.com/test-payment'}
             async def verify_payment(self,**kwargs):return {'status':'REJECTED'}
         from fastapi import HTTPException
@@ -210,6 +217,7 @@ class LocalPostgresTests(unittest.TestCase):
             async def status(self, client, order_id, reference, amount):
                 calls["status"] += 1
                 self_assert.assertEqual(order_id, "sandbox-44")
+                await asyncio.sleep(0.1)
                 return "APPROVED"
 
         self_assert = self

@@ -1,18 +1,16 @@
-# Base local de pruebas de tienda bolsillo
+# Base local de pruebas de Tienda Bolsillo
 
-Actualización: 9 de noviembre de 2026.
+Actualización: 20 de noviembre de 2026.
 
 ## Qué prepara este procedimiento
 
 Una base PostgreSQL 17 en Docker, accesible únicamente desde `127.0.0.1:5432`. No usa VPN ni producción. No cambia el frontend, `staging.env`, las claves de cifrado ni la base anterior `tb-formulario-pruebas` en el puerto 15432.
 
-Se restaura **solo la estructura** de `database/schema/tienda_bolsillo_backup.dump`, sin importar usuarios, pagos ni documentos del respaldo. Después se aplican todas las migraciones 034–115, incluidos los archivos que comparten número. Se cargan catálogos y dos usuarios ficticios.
-
-El respaldo disponible usa formato de archivo 1.16, creado con pg_dump 18.3. El pg_restore incluido en PostgreSQL 16 no lo admite; por eso este procedimiento usa PostgreSQL 17, que ya permitió restaurar este respaldo en el equipo.
+Se carga [un SQL base sin datos](docs/base-de-datos/2026-11-20-esquema-base-local.md). El arranque no necesita el respaldo binario. Después se aplican todas las migraciones desde la 034. La preparación exige al menos hasta la 126 y conserva los archivos que comparten número. Se cargan catálogos y dos usuarios ficticios.
 
 ## 1. Preparación
 
-Inicia Docker Desktop. Usa el backend existente en:
+Inicia Docker Desktop. El script exige un socket local o un named pipe y detiene la operación si el contexto efectivo usa TCP o SSH. Si `DOCKER_CONTEXT` está definido, prevalece sobre `DOCKER_HOST`. Desde la raíz de tu copia del backend:
 
 ```powershell
 Set-Location C:\Users\User\Documents\tiendabolsillo\backend
@@ -51,8 +49,8 @@ El script comprueba el puerto 5432 y se detiene si está ocupado; no detiene otr
 
 Proceso:
 
-1. Restaura el esquema en una transacción y aborta ante errores.
-2. Aplica migraciones 034–115. El dump no debe asumirse actualizado hasta la 036.
+1. Carga el SQL base en una transacción y aborta ante errores.
+2. Aplica las migraciones 034–126 de esta versión, y las posteriores presentes en el repositorio. El esquema base todavía requiere reconciliar 034–036.
 3. Antes de la 069 carga las ubicaciones iniciales que esa migración necesita.
 4. Carga el catálogo bancario depurado, sectores, categorías y parámetros. Omite vínculos del seeder a proveedores históricos inexistentes.
 5. Crea cliente y proveedor de prueba, salvo que se indique `-SkipTestUsers`.
@@ -156,7 +154,7 @@ Para volver a la base anterior, detén la API, restaura los cinco valores DB_* d
 ## Cambios y estado de verificación
 
 - Corregida la interpolación de `${LASTEXITCODE}` en PowerShell.
-- PostgreSQL 17, restauración schema-only con parada ante errores y migraciones 034–115.
+- PostgreSQL 17, carga transaccional del SQL base sin datos y migraciones 034–126 en la versión actual.
 - Catálogos ordenados, prueba CRUD con UPDATE y verificaciones de suscripciones.
 - Comprobación previa del puerto y protección del contenedor por etiqueta.
 - Añadida validación sin Docker y aclarados borrado, CPanel, correo y Firebase.

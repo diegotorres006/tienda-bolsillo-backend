@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -97,6 +97,7 @@ async def checkout(request: CheckoutRequest, current_user: Usuario = Depends(get
     if not plan or not plan.is_active or not plan.duracion_dias or plan.duracion_dias<=0:
         raise HTTPException(status_code=400, detail="Plan no disponible para compra")
     total = subscription_total(plan.precio)
+    detail = f"Suscripción local {local_id}: {plan.nombre}"
     internal_ref = f"SUB-{local_id}-{uuid.uuid4().hex[:8].upper()}"
     history = HistorialPago(
         suscripcion_id=suscripcion.id, plan_id=plan.id, duracion_dias=plan.duracion_dias,
@@ -118,24 +119,26 @@ async def checkout(request: CheckoutRequest, current_user: Usuario = Depends(get
 
     try:
         payment_response = await DeunaService().request_payment(
-            amount=float(total), detail=f"Suscripción local {local_id}: {plan.nombre}",
+            amount=float(total), detail=detail,
             transaction_ref=internal_ref,
         )
         deeplink = DeunaService.validate_deeplink(payment_response.get("deeplink"))
     except Exception:
-        payment = db.get(PagoDeuna, internal_ref)
-        payment.estado = payment.historial.estado_pago = "UNKNOWN"
-        payment.next_check_at = datetime.now(UTC)
+        payment, history = _locked_deuna_rows(db, internal_ref)
+        if payment.estado == "CREATING" and history.estado_pago != "APPROVED":
+            payment.estado = history.estado_pago = "UNKNOWN"
+            payment.next_check_at = datetime.now(UTC)
         _record_deuna_event(db, payment, "CHECKOUT", {}, False)
         db.commit()
         return _deuna_checkout_response(payment)
 
-    payment = db.get(PagoDeuna, internal_ref)
-    payment.provider_reference = DeunaService.provider_reference(payment_response)
-    payment.expires_at = DeunaService.expires_at(payment_response)
-    payment.estado = payment.historial.estado_pago = "PENDING"
-    payment.historial.deeplink = deeplink
-    payment.next_check_at = datetime.now(UTC)
+    payment, history = _locked_deuna_rows(db, internal_ref)
+    if payment.estado in OPEN_DEUNA and history.estado_pago != "APPROVED":
+        payment.provider_reference = payment.provider_reference or DeunaService.provider_reference(payment_response)
+        payment.expires_at = payment.expires_at or DeunaService.expires_at(payment_response)
+        payment.estado = history.estado_pago = "PENDING"
+        history.deeplink = deeplink
+        payment.next_check_at = datetime.now(UTC)
     _record_deuna_event(db, payment, "CHECKOUT", payment_response, False)
     db.commit()
     return _deuna_checkout_response(payment)
@@ -153,19 +156,102 @@ def _deuna_checkout_response(payment: PagoDeuna) -> CheckoutResponse:
     )
 
 
-def _record_deuna_event(db: Session, payment: PagoDeuna | None, source: str, payload: dict, signed: bool) -> None:
+def _record_deuna_event(db: Session, payment: PagoDeuna, source: str, payload: dict, signed: bool) -> bool:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
     digest = hashlib.sha256(encoded).hexdigest()
-    event_key = f"{source}:{payment.referencia if payment else 'unmatched'}:{digest}"
+    event_key = f"{source}:{payment.referencia}:{digest}"
     if db.scalar(select(EventoPagoDeuna.id).where(EventoPagoDeuna.event_key == event_key)):
-        return
+        return False
     db.add(EventoPagoDeuna(
-        referencia=payment.referencia if payment else None,
+        referencia=payment.referencia,
         event_key=event_key, origen=source,
-        estado=payment.estado if payment else None,
-        provider_status=payment.provider_status if payment else None,
+        estado=payment.estado,
+        provider_status=payment.provider_status,
         payload_sha256=digest, firma_verificada=signed, created_at=datetime.now(UTC),
     ))
+    return True
+
+
+def _locked_deuna_rows(db: Session, reference: str) -> tuple[PagoDeuna, HistorialPago]:
+    payment = db.get(PagoDeuna, reference, with_for_update=True, populate_existing=True)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Transacción no encontrada en el sistema")
+    # Contabilidad también bloquea historial antes de cambiar la suscripción.
+    history = db.get_one(HistorialPago, payment.historial_id, with_for_update=True, populate_existing=True)
+    return payment, history
+
+
+def _require_deuna_owner(payment: PagoDeuna, provider_id: int, local_id: int | None) -> None:
+    subscription = payment.historial.suscripcion
+    if subscription.local.proveedor_id != provider_id or (
+        local_id is not None and subscription.local_id != local_id
+    ):
+        raise HTTPException(status_code=403, detail="Acceso denegado")
+
+
+def _verified_deuna_response(payment: PagoDeuna) -> VerifyPaymentResponse:
+    history = payment.historial
+    return VerifyPaymentResponse(
+        status="APPROVED",
+        mensaje="Pago ya verificado. Consulta el estado actual del local.",
+        local_id=history.suscripcion.local_id,
+        bono_dias=history.bono_dias,
+        fecha_inicio_periodo_pagado=history.fecha_inicio_periodo_pagado,
+        fecha_vencimiento=history.fecha_fin_cobertura,
+        suscripcion_activada=True,
+    )
+
+
+def _apply_deuna_result(
+    reference: str, verification: dict, actor: tuple[int, int | None] | None = None,
+) -> VerifyPaymentResponse:
+    with SessionLocal() as db:
+        payment, history = _locked_deuna_rows(db, reference)
+        if actor is not None:
+            _require_deuna_owner(payment, *actor)
+
+        if payment.estado == "APPROVED" and (actor is None or history.estado_pago == "APPROVED"):
+            return _verified_deuna_response(payment)
+
+        normalized, provider_status = DeunaService.normalize_status(verification)
+        previous = payment.estado
+        stale_pending = normalized == "PENDING" and previous not in OPEN_DEUNA
+        if not stale_pending:
+            payment.provider_status = provider_status
+        payment.provider_reference = payment.provider_reference or DeunaService.provider_reference(verification)
+        payment.expires_at = payment.expires_at or DeunaService.expires_at(verification)
+
+        notification = None
+        if normalized == "APPROVED":
+            provider_id = actor[0] if actor is not None else history.suscripcion.proveedor_id
+            DeunaService.validate_confirmation(verification, reference, history.monto, history.moneda)
+            result = confirm_local_payment(db, history.id, provider_id)
+            notification = queue_payment_confirmed_notification(db, history.id)
+            payment.estado = "APPROVED"
+            response = VerifyPaymentResponse(
+                status="APPROVED", mensaje="Pago exitoso, suscripción del local activada.",
+                suscripcion_activada=True, **result,
+            )
+        else:
+            if normalized != "UNKNOWN" and not stale_pending and previous != "APPROVED" and history.estado_pago != "APPROVED":
+                payment.estado = history.estado_pago = normalized
+                if normalized in ("REJECTED", "CANCELLED", "EXPIRED") and previous != normalized:
+                    notification = queue_payment_status_notification(db, history.id, normalized)
+            response = VerifyPaymentResponse(
+                local_id=history.suscripcion.local_id,
+                status=payment.estado,
+                mensaje=f"El pago se encuentra en estado: {payment.estado}",
+                suscripcion_activada=False,
+            )
+
+        if actor is None:
+            if payment.estado in OPEN_DEUNA:
+                payment.next_check_at = datetime.now(UTC) + timedelta(seconds=15 if normalized == "PENDING" else 60)
+            payment.notified_at = None
+        _record_deuna_event(db, payment, "VERIFY", verification, actor is None)
+        db.commit()
+    dispatch_post_commit_push(notification)
+    return response
 
 
 @router.post("/verify", response_model=VerifyPaymentResponse)
@@ -174,91 +260,28 @@ async def verify_payment(
     current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
-    proveedor = get_provider(db, current_user)
+    reference = request.transaction_ref
+    actor = (get_provider(db, current_user).id, current_user.local_operado_id)
+    payment = db.get(PagoDeuna, reference)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Transacción no encontrada en el sistema")
+    _require_deuna_owner(payment, *actor)
+    if payment.estado == "APPROVED" and payment.historial.estado_pago == "APPROVED":
+        return _verified_deuna_response(payment)
 
-    # FOR UPDATE: si el cliente reintenta /verify sobre el mismo pago (doble
-    # tap, timeout que reintenta) mientras la primera llamada todavía está
-    # extendiendo fecha_vencimiento, la segunda espera acá y al obtener el
-    # lock ve estado_pago ya en APPROVED, en vez de que ambas pasen el
-    # chequeo de idempotencia antes de que cualquiera confirme.
-    payment = (
-        db.query(PagoDeuna)
-        .filter(PagoDeuna.referencia == request.transaction_ref)
-        .with_for_update()
-        .first()
-    )
-
-    if not payment:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transacción no encontrada en el sistema")
-    historial = payment.historial
-
-    # No dejar que un proveedor consulte/dispare la verificacion del pago de otro.
-    if historial.suscripcion.local.proveedor_id != proveedor.id or (current_user.local_operado_id is not None and historial.suscripcion.local_id != current_user.local_operado_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Acceso denegado")
-
-    # Idempotencia: sin este corte, cada llamada a /verify sobre un pago que
-    # ya se había aprobado (reintento del cliente, doble tap, timeout que
-    # reintenta tras recibir la respuesta pero antes de procesarla) volvía a
-    # entrar al bloque de abajo y sumaba otros plan.duracion_dias a
-    # fecha_vencimiento -- regalando suscripción gratis por cada verify
-    # repetido de un mismo pago ya cobrado una sola vez.
-    if payment.estado == "APPROVED" and historial.estado_pago == "APPROVED":
-        return VerifyPaymentResponse(
-            status="APPROVED",
-            mensaje="Pago ya verificado. Consulta el estado actual del local.",
-            local_id=historial.suscripcion.local_id,
-            bono_dias=historial.bono_dias,
-            fecha_inicio_periodo_pagado=historial.fecha_inicio_periodo_pagado,
-            fecha_vencimiento=historial.fecha_fin_cobertura,
-            suscripcion_activada=True,
-        )
-
-    # 2. Consultar el estado real en Deuna
-    deuna_service = DeunaService()
+    # No mantener transacciones de lectura durante la espera de DEUNA.
+    db.rollback()
     try:
-        verification = await deuna_service.verify_payment(transaction_ref=request.transaction_ref)
+        verification = await DeunaService().verify_payment(transaction_ref=reference)
     except Exception:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="No se pudo verificar el pago con DEUNA")
-        
-    estado_deuna, provider_status = DeunaService.normalize_status(verification)
-    payment.provider_status = provider_status
-    payment.provider_reference = payment.provider_reference or DeunaService.provider_reference(verification)
-    payment.expires_at = payment.expires_at or DeunaService.expires_at(verification)
-    
-    if estado_deuna == "APPROVED":
-        try:
-            DeunaService.validate_confirmation(verification, payment.referencia, historial.monto, historial.moneda)
-            result = confirm_local_payment(db, historial.id, proveedor.id)
-            notif_payload = queue_payment_confirmed_notification(db, historial.id)
-        except PermissionError as exc:
-            db.rollback()
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except ValueError as exc:
-            db.rollback()
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        payment.estado = "APPROVED"
-        _record_deuna_event(db, payment, "VERIFY", verification, False)
-        db.commit()
-        dispatch_post_commit_push(notif_payload)
-        return VerifyPaymentResponse(status="APPROVED", mensaje="Pago exitoso, suscripción del local activada.", suscripcion_activada=True, **result)
-    else:
-        previous_status = payment.estado
-        next_status = estado_deuna
-        if next_status != "UNKNOWN" and previous_status != "APPROVED":
-            payment.estado = historial.estado_pago = next_status
-        notif_payload = None
-        if next_status in ("REJECTED", "CANCELLED", "EXPIRED") and previous_status != next_status:
-            notif_payload = queue_payment_status_notification(db, historial.id, next_status)
-        _record_deuna_event(db, payment, "VERIFY", verification, False)
-        db.commit()
-        dispatch_post_commit_push(notif_payload)
+        raise HTTPException(status_code=502, detail="No se pudo verificar el pago con DEUNA")
 
-        return VerifyPaymentResponse(
-            local_id=historial.suscripcion.local_id,
-            status=payment.estado,
-            mensaje=f"El pago se encuentra en estado: {payment.estado}",
-            suscripcion_activada=False
-        )
+    try:
+        return await asyncio.to_thread(_apply_deuna_result, reference, verification, actor)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/webhook", status_code=202)
@@ -267,11 +290,7 @@ async def deuna_webhook(
     x_signature: str | None = Header(default=None, alias="X-Signature"),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Recibe la notificación firmada y reconcilia contra DEUNA.
-
-    El payload nunca activa una suscripción. Solo identifica el intento; la
-    activación depende de ``/payment/info`` consultado desde el backend.
-    """
+    """Una notificación firmada identifica el intento; DEUNA confirma su estado."""
     raw = await request.body()
     secret = os.getenv("DEUNA_WEBHOOK_SECRET")
     if not secret or not x_signature:
@@ -285,78 +304,56 @@ async def deuna_webhook(
         reference = str(order["order_id"])
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(400, "Notificación DEUNA inválida.") from exc
-    payment = db.get(PagoDeuna, reference)
-    digest = hashlib.sha256(raw).hexdigest()
+    payment = db.get(PagoDeuna, reference, with_for_update=True)
     if payment is None:
         return Response(status_code=202)
-    event_key = f"WEBHOOK:{payment.referencia}:{digest}"
-    if not db.scalar(select(EventoPagoDeuna.id).where(EventoPagoDeuna.event_key == event_key)):
-        payment.notified_at = datetime.now(UTC)
-        payment.next_check_at = datetime.now(UTC)
-        _record_deuna_event(db, payment, "WEBHOOK", payload, True)
-        db.commit()
-    # Releer al proveedor impide que un status o monto del webhook active el plan.
-    try:
-        await _reconcile_deuna_webhook(db, payment.referencia)
-    except Exception:
-        db.rollback()
-        logger.warning("No se pudo conciliar la notificación DEUNA: reference=%s", reference)
+    if _record_deuna_event(db, payment, "WEBHOOK", payload, True):
+        payment.notified_at = payment.next_check_at = datetime.now(UTC)
+    should_reconcile = payment.estado != "APPROVED"
+    db.commit()
+
+    if should_reconcile:
+        try:
+            await _reconcile_deuna(reference)
+        except Exception:
+            logger.warning("No se pudo conciliar la notificación DEUNA: reference=%s", reference)
     return Response(status_code=202)
 
 
-async def _reconcile_deuna_webhook(db: Session, reference: str) -> None:
-    payment = db.execute(select(PagoDeuna).where(
-        PagoDeuna.referencia == reference,
-    ).with_for_update()).scalar_one()
-    if payment.estado == "APPROVED":
-        return
+async def _reconcile_deuna(reference: str) -> None:
     verification = await DeunaService().verify_payment(transaction_ref=reference)
-    normalized, provider_status = DeunaService.normalize_status(verification)
-    payment.provider_status = provider_status
-    notif_payload = None
-    if normalized == "APPROVED":
-        DeunaService.validate_confirmation(
-            verification, reference, payment.historial.monto, payment.historial.moneda,
-        )
-        confirm_local_payment(db, payment.historial_id, payment.historial.suscripcion.proveedor_id)
-        payment.estado = "APPROVED"
-        notif_payload = queue_payment_confirmed_notification(db, payment.historial_id)
-    elif normalized != "UNKNOWN":
-        payment.estado = payment.historial.estado_pago = normalized
-        if normalized in ("REJECTED", "CANCELLED", "EXPIRED"):
-            notif_payload = queue_payment_status_notification(db, payment.historial_id, normalized)
-    if payment.estado in OPEN_DEUNA:
-        payment.next_check_at = datetime.now(UTC) + timedelta(seconds=15 if normalized == "PENDING" else 60)
-    payment.notified_at = None
-    _record_deuna_event(db, payment, "VERIFY", verification, True)
-    db.commit()
-    dispatch_post_commit_push(notif_payload)
+    await asyncio.to_thread(_apply_deuna_result, reference, verification)
+
+
+def _due_deuna_references() -> list[str]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(PagoDeuna.referencia).where(
+            PagoDeuna.estado.in_(OPEN_DEUNA),
+            PagoDeuna.next_check_at <= datetime.now(UTC),
+        ).order_by(PagoDeuna.next_check_at).limit(20)))
+
+
+def _defer_deuna_retry(reference: str) -> None:
+    with SessionLocal() as db, db.begin():
+        db.execute(update(PagoDeuna).where(
+            PagoDeuna.referencia == reference, PagoDeuna.estado.in_(OPEN_DEUNA),
+        ).values(next_check_at=datetime.now(UTC) + timedelta(minutes=2)))
 
 
 async def deuna_reconciliation_worker() -> None:
     """Concilia intentos abiertos y notificaciones aceptadas de forma durable."""
     while True:
-        with SessionLocal() as db:
-            try:
-                now = datetime.now(UTC)
-                references = db.scalars(select(PagoDeuna.referencia).where(
-                    PagoDeuna.estado.in_(OPEN_DEUNA),
-                    PagoDeuna.next_check_at <= now,
-                ).order_by(PagoDeuna.next_check_at).limit(20)).all()
-                for reference in references:
-                    try:
-                        await _reconcile_deuna_webhook(db, reference)
-                    except Exception:
-                        db.rollback()
-                        payment = db.get(PagoDeuna, reference)
-                        if payment is not None and payment.estado in OPEN_DEUNA:
-                            payment.next_check_at = datetime.now(UTC) + timedelta(minutes=2)
-                            db.commit()
-                        logger.warning("No se pudo conciliar DEUNA: reference=%s", reference)
-            except Exception:
-                db.rollback()
-                logger.exception("Falló el lote de conciliación DEUNA")
+        try:
+            for reference in await asyncio.to_thread(_due_deuna_references):
+                try:
+                    await _reconcile_deuna(reference)
+                except Exception:
+                    await asyncio.to_thread(_defer_deuna_retry, reference)
+                    logger.warning("No se pudo conciliar DEUNA: reference=%s", reference)
+        except Exception:
+            logger.exception("Falló el lote de conciliación DEUNA")
         await asyncio.sleep(15)
+
 
 @router.get("/mi-suscripcion", response_model=MiSuscripcionResponse)
 async def mi_suscripcion(

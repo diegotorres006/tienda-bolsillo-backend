@@ -98,16 +98,18 @@ class DeunaService:
         cuáles pasan a ser obligatorios para el comercio.
         """
         order = payload.get("order") if isinstance(payload.get("order"), dict) else {}
-        returned_ref = order.get("order_id") or payload.get("internalTransactionReference")
-        if returned_ref is not None and str(returned_ref) != reference:
-            raise ValueError("La referencia confirmada por DEUNA no coincide")
-        returned_currency = order.get("currency") or payload.get("currency")
-        if returned_currency is not None and str(returned_currency).upper() != currency:
-            raise ValueError("La moneda confirmada por DEUNA no coincide")
-        returned_amount = order.get("total_amount") or payload.get("amount")
-        if returned_amount is not None:
+        for data, ref_key, amount_key in (
+            (order, "order_id", "total_amount"),
+            (payload, "internalTransactionReference", "amount"),
+        ):
+            if ref_key in data and str(data[ref_key]) != reference:
+                raise ValueError("La referencia confirmada por DEUNA no coincide")
+            if "currency" in data and str(data["currency"]).upper() != currency:
+                raise ValueError("La moneda confirmada por DEUNA no coincide")
+            if amount_key not in data:
+                continue
             try:
-                candidate = Decimal(str(returned_amount))
+                candidate = Decimal(str(data[amount_key]))
                 # Orders V2 expresa unidades menores; V1 expresa dólares.
                 if candidate == amount * 100:
                     candidate /= 100

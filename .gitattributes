@@ -1,3 +1,4 @@
 test/localserver.sh text eol=lf
 scripts/deploy_staging.sh text eol=lf
+database/schema/esquema-base-antes-de-037.sql text eol=lf
 *.pdf binary

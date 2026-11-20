@@ -22,6 +22,15 @@ En lugar de navegar por catálogos fijos, el usuario publica qué necesita (text
 
 ---
 
+## Documentación técnica
+
+- [`documentacion/`: guías e informes por módulo](documentacion/README.md).
+- [`docs/`: evidencias de base de datos, QA, pagos y correos](docs/README.md).
+
+El arranque no crea un administrador por defecto. Para una base descartable, el seed requiere un entorno local explícito, `SEED_ADMIN_ENABLED=true` y credenciales propias de prueba mediante `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`. No se permite activarlo en staging o producción.
+
+Tarjeta es un simulador, sin adquirente ni cobros. Su disponibilidad (`GET /api/pagos/tarjeta/disponible`) solo es verdadera en `dev`, `development`, `local` y `test`. En otros entornos no permite crear, procesar ni actualizar pagos simulados; la verificación de un intento histórico autorizado sigue siendo de solo lectura.
+
 ## 🛠️ Desarrollo
 
 ### Requisitos

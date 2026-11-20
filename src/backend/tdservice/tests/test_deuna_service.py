@@ -48,6 +48,23 @@ class DeunaContractTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 DeunaService.validate_deeplink(value)
 
+    def test_confirmation_checks_all_present_contract_fields_in_both_shapes(self):
+        reference = "SUB-40-A1B2C3D4"
+        amount = Decimal("5.74")
+        root = {"internalTransactionReference": reference, "currency": "usd", "amount": "5.74"}
+        order = {"order_id": reference, "currency": "USD", "total_amount": 574}
+        for valid in ({}, root, {"order": order}, {**root, "order": order}):
+            DeunaService.validate_confirmation(valid, reference, amount, "USD")
+        for invalid in (
+            {**root, "order": {**order, "total_amount": 0}},
+            {**root, "amount": "0", "order": order},
+            {**root, "order": {**order, "total_amount": None}},
+            {**root, "order": {**order, "order_id": ""}},
+            {**root, "currency": "EUR", "order": order},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                DeunaService.validate_confirmation(invalid, reference, amount, "USD")
+
 
 if __name__ == "__main__":
     unittest.main()

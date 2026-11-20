@@ -14,13 +14,28 @@ $Label = 'tiendabolsillo.entorno=pruebas-locales'
 $DbName = 'mi_app_db'
 $DbUser = 'admin'
 $DbPassword = 'PostgresSecure123!'
-$DumpPath = Join-Path $RepoRoot 'database\schema\tienda_bolsillo_backup.dump'
+$BaselinePath = Join-Path $RepoRoot 'database\schema\esquema-base-antes-de-037.sql'
 $MigrationsPath = Join-Path $RepoRoot 'database\migrations'
 $SeedersPath = Join-Path $RepoRoot 'database\seeders'
 $TestUsersPath = Join-Path $RepoRoot 'test\db-tests\create_test_users.sql'
 
+function Invoke-LocalDocker {
+    $previousContext = $env:DOCKER_CONTEXT
+    $previousHost = $env:DOCKER_HOST
+    # pg_isready usa un código no cero mientras arranca; quien llama decide si es fatal.
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        $env:DOCKER_CONTEXT = $null
+        $env:DOCKER_HOST = $null
+        & docker --host $DockerEndpoint @args
+    } finally {
+        $env:DOCKER_CONTEXT = $previousContext
+        $env:DOCKER_HOST = $previousHost
+    }
+}
+
 function Invoke-Docker {
-    & docker @args
+    Invoke-LocalDocker @args
     if ($LASTEXITCODE -ne 0) {
         throw "Docker termino con codigo ${LASTEXITCODE}. Se detuvo la preparacion."
     }
@@ -39,9 +54,11 @@ function Remove-TestEnvironment {
 }
 
 function Invoke-SqlFile {
-    param([string]$Path)
+    param([string]$Path, [switch]$SingleTransaction)
+    $options = @()
+    if ($SingleTransaction) { $options += '--single-transaction' }
     Invoke-Docker cp $Path "${Container}:/tmp/preparacion.sql"
-    Invoke-Docker exec $Container psql -X -U $DbUser -d $DbName -v ON_ERROR_STOP=1 -f /tmp/preparacion.sql
+    Invoke-Docker exec $Container psql -X -U $DbUser -d $DbName -v ON_ERROR_STOP=1 @options -f /tmp/preparacion.sql
 }
 
 function Invoke-Sql {
@@ -53,7 +70,7 @@ $modes = @($Reset, $Stop, $ValidateOnly) | Where-Object { $_ }
 if (@($modes).Count -gt 1) { throw 'Usa solo una opcion: -Reset, -Stop o -ValidateOnly.' }
 
 if (-not $Stop) {
-    $required = @($DumpPath, $MigrationsPath)
+    $required = @($BaselinePath, $MigrationsPath)
     foreach ($seed in @('001_populate_ecuador_locations.sql', '002_populate_banks_table.sql',
                         '003_populate_sector_and_category_tables.sql', '004_parametros_sistema.sql',
                         '005_activar_categorias_productos.sql')) {
@@ -63,11 +80,13 @@ if (-not $Stop) {
     foreach ($path in $required) {
         if (-not (Test-Path -LiteralPath $path)) { throw "Falta el archivo o carpeta: $path" }
     }
-    $migrationFiles = @(Get-ChildItem -LiteralPath $MigrationsPath -Filter '*.sql' |
-        Where-Object { $_.Name -match '^\d+_' -and [int]($_.Name.Split('_')[0]) -ge 34 -and
-            [int]($_.Name.Split('_')[0]) -le 116 } | Sort-Object Name)
-    foreach ($number in 34..116) {
-        if (-not ($migrationFiles | Where-Object { [int]($_.Name.Split('_')[0]) -eq $number })) {
+    $migrationFiles = @(Get-ChildItem -LiteralPath $MigrationsPath -File -Filter '*.sql' |
+        Where-Object { $_.Name -match '^\d+_' -and [int]($_.Name.Split('_')[0]) -ge 34 } |
+        Sort-Object @{ Expression = { [int]($_.Name.Split('_')[0]) } }, Name)
+    $migrationNumbers = @($migrationFiles | ForEach-Object { [int]($_.Name.Split('_')[0]) })
+    $lastRequired = [Math]::Max(126, [int]($migrationNumbers | Select-Object -Last 1))
+    foreach ($number in 34..$lastRequired) {
+        if ($migrationNumbers -notcontains $number) {
             throw "Falta la migracion $number. Actualiza el repositorio antes de continuar."
         }
     }
@@ -76,13 +95,24 @@ if (-not $Stop) {
     if (-not $providerInsert.Success) { throw 'El seeder de categorias cambio; revisar antes de usarlo.' }
     $categorySql = $categorySql.Substring(0, $providerInsert.Index)
     if ($ValidateOnly) {
-        Write-Host "Archivos y migraciones 034-116 disponibles ($($migrationFiles.Count) archivos)."
+        Write-Host "Archivos y migraciones 034-$lastRequired disponibles ($($migrationFiles.Count) archivos)."
         Write-Host 'Validacion sin Docker, sin restauracion y sin cambios de conexion.'
         exit 0
     }
 }
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Instala e inicia Docker Desktop.' }
+if ($env:DOCKER_CONTEXT -or -not $env:DOCKER_HOST) {
+    $contextArgs = @()
+    if ($env:DOCKER_CONTEXT) { $contextArgs += $env:DOCKER_CONTEXT }
+    $DockerEndpoint = & docker context inspect @contextArgs --format '{{.Endpoints.docker.Host}}'
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudo determinar el motor Docker local.' }
+} else {
+    $DockerEndpoint = $env:DOCKER_HOST
+}
+if ($DockerEndpoint -isnot [string] -or $DockerEndpoint -cnotmatch '^(unix:///.+|npipe:////\./pipe/[^/]+)$') {
+    throw 'Este script requiere un motor Docker local mediante socket o named pipe.'
+}
 Invoke-Docker info | Out-Null
 if ($Stop) {
     Remove-TestEnvironment
@@ -115,21 +145,20 @@ try {
         -p '127.0.0.1:5432:5432' -d postgres:17 | Out-Null
     $ready = $false
     for ($i = 0; $i -lt 60; $i++) {
-        & docker exec $Container pg_isready -U $DbUser -d $DbName *> $null
+        Invoke-LocalDocker exec $Container pg_isready -U $DbUser -d $DbName *> $null
         if ($LASTEXITCODE -eq 0) { $ready = $true; break }
         Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'PostgreSQL no respondio en 60 segundos.' }
 
-    Invoke-Docker cp $DumpPath "${Container}:/tmp/base.dump"
-    # Solo estructura: no importar personas, pagos ni documentos del respaldo.
-    Invoke-Docker exec $Container pg_restore -U $DbUser -d $DbName --schema-only `
-        --no-owner --no-privileges --single-transaction --exit-on-error /tmp/base.dump
+    Invoke-SqlFile $BaselinePath -SingleTransaction | Out-Null
+    $roles = Invoke-Sql "SELECT CASE WHEN to_regclass('public.usuarios_roles') IS NOT NULL THEN 1 ELSE 0 END;"
+    if ($roles -ne '1') { throw 'Al esquema inicial le falta usuarios_roles.' }
     $baseline = Invoke-Sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='ofertas' AND column_name='acepta_pago_local';"
-    if ($baseline -ne '0') { throw 'El respaldo ya contiene 037 o posterior; no es la version esperada.' }
+    if ($baseline -ne '0') { throw 'El esquema inicial ya contiene 037 o posterior; no es la version esperada.' }
 
     foreach ($file in $migrationFiles) {
-        # 069 necesita el catalogo geografico inicial, ausente en una restauracion schema-only.
+        # 069 necesita el catalogo geografico inicial, ausente del esquema.
         if ([int]($file.Name.Split('_')[0]) -eq 69) {
             Invoke-SqlFile (Join-Path $SeedersPath '001_populate_ecuador_locations.sql') | Out-Null
         }
@@ -187,7 +216,7 @@ COMMIT;
     Write-Host 'La conexion del backend no se cambio automaticamente. Consulta la guia.'
 } catch {
     Write-Warning "Preparacion fallida: $($_.Exception.Message)"
-    Write-Warning "Se conserva el contenedor para diagnostico: docker logs $Container"
+    Write-Warning "Se conserva $Container para diagnostico en el motor Docker local validado."
     throw
 } finally {
     if (Test-Path -LiteralPath $tempSql) { Remove-Item -LiteralPath $tempSql }
