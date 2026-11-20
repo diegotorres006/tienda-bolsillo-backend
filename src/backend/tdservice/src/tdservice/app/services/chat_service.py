@@ -19,13 +19,19 @@ _main_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _schedule_notify(coro) -> None:
-    """Schedula un coroutine en el main loop desde un thread síncrono (Python 3.12 compatible)."""
-    if _main_loop is not None and _main_loop.is_running():
-        asyncio.run_coroutine_threadsafe(coro, _main_loop)
-    else:
-        logging.getLogger(__name__).warning(
-            "_schedule_notify: main loop no disponible, notificación omitida"
-        )
+    """Programa una notificación desde un hilo síncrono."""
+    loop = _main_loop
+    if loop is not None and loop.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(coro, loop)
+            return
+        except RuntimeError:
+            # El loop puede cerrarse entre is_running() y el encolado.
+            pass
+    coro.close()
+    logging.getLogger(__name__).warning(
+        "_schedule_notify: main loop no disponible, notificación omitida"
+    )
 
 from datetime import UTC, datetime
 

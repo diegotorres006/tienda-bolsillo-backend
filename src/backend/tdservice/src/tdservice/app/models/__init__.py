@@ -1,6 +1,6 @@
 from tdservice.app.models.Banco import Banco
 from tdservice.app.models.BannerPublicidad import BannerPublicidad
-from tdservice.app.models.BusinessEmailVerification import BusinessEmailVerification
+from tdservice.app.models.BusinessEmailVerification import BusinessEmailVerification, BusinessEmailVerificationHistory
 from tdservice.app.models.CadenaEscalamiento import CadenaEscalamiento
 from tdservice.app.models.Calificacion import Calificacion
 from tdservice.app.models.CalificacionApp import CalificacionApp
@@ -98,6 +98,7 @@ __all__ = [
     "BannerPublicidad",
     "BloqueoUsuario",
     "BusinessEmailVerification",
+    "BusinessEmailVerificationHistory",
     "CadenaEscalamiento",
     "Calificacion",
     "CalificacionApp",

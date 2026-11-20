@@ -1,0 +1,5 @@
+# El contexto raíz solo aporta el paquete de Orchestrator.
+**
+!src/backend/orchestrator/pyproject.toml
+!src/backend/orchestrator/src/orchestrator/**/*.py
+!src/backend/orchestrator/src/orchestrator/config.json

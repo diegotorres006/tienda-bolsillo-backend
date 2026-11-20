@@ -67,5 +67,8 @@ build/
 # Artefactos de compilación
 /dist/
 /coverage/
+/release-image.txt
+/staging-release.txt
 *.tar.gz
 *.zip
+/odd

@@ -1,2 +1,3 @@
 test/localserver.sh text eol=lf
+scripts/deploy_staging.sh text eol=lf
 *.pdf binary

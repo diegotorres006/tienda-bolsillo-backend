@@ -63,14 +63,14 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _startup_enabled(name: str) -> bool:
-    raw = os.getenv(name, "true").strip().lower()
+def _startup_enabled(name: str, *, default: bool = True) -> bool:
+    raw = os.getenv(name, str(default)).strip().lower()
     if raw not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
         raise RuntimeError(f"{name} debe ser un booleano válido")
-    enabled = _env_bool(name, True)
+    enabled = _env_bool(name, default)
     environment = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").strip().lower()
-    if not enabled and environment not in {"dev", "development", "local", "test"}:
-        raise RuntimeError(f"{name}=false solo se permite en desarrollo o pruebas locales")
+    if enabled != default and environment not in {"dev", "development", "local", "test"}:
+        raise RuntimeError(f"{name}={str(enabled).lower()} solo se permite en desarrollo o pruebas locales")
     return enabled
 
 
@@ -98,8 +98,15 @@ curl -X POST http://186.4.240.226:8083/test \
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    seed_enabled = _startup_enabled("SEED_ADMIN_ENABLED")
+    seed_enabled = _startup_enabled("SEED_ADMIN_ENABLED", default=False)
     workers_enabled = _startup_enabled("BACKGROUND_WORKERS_ENABLED")
+    if seed_enabled:
+        seed_email = os.getenv("SEED_ADMIN_EMAIL", "").strip().lower()
+        seed_password = os.getenv("SEED_ADMIN_PASSWORD", "")
+        if not seed_email:
+            raise RuntimeError("SEED_ADMIN_EMAIL es obligatorio para crear el administrador local")
+        if not seed_password.strip():
+            raise RuntimeError("SEED_ADMIN_PASSWORD es obligatorio para crear el administrador local")
 
     from tdservice.app.services import chat_service as _cs
     _cs._main_loop = asyncio.get_running_loop()
@@ -108,7 +115,7 @@ async def lifespan(app: FastAPI):
 
     if seed_enabled:
         from tdservice.app.services.admin_seeder import seed_admin
-        await asyncio.get_running_loop().run_in_executor(None, seed_admin)
+        await asyncio.get_running_loop().run_in_executor(None, seed_admin, seed_email, seed_password)
 
     all_tasks = []
     if workers_enabled:

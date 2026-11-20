@@ -339,11 +339,25 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
         from tdservice.app.jobs import subscription_reminders_job as worker
 
         with patch.object(worker, "SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch.object(worker, "subscription_schema_ready", return_value=True), \
              patch.object(worker, "process_subscription_reminders", side_effect=lambda db: process_subscription_reminders(db, now)), \
              patch("tdservice.app.services.subscription_email_reminders.business_now", return_value=now), \
              patch.object(worker, "dispatch_post_commit_push") as push:
             worker._process_reminders()
         return push.call_args.args[0]
+
+    def test_worker_does_not_enqueue_or_dispatch_when_schema_is_not_ready(self):
+        from tdservice.app.jobs import subscription_reminders_job as worker
+
+        with patch.object(worker, "SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch.object(worker, "subscription_schema_ready", return_value=False, create=True), \
+             patch.object(worker, "process_subscription_reminders", return_value=(0, [])) as in_app, \
+             patch("tdservice.app.services.subscription_email_reminders.create_subscription_email_reminders", return_value=0) as email, \
+             patch.object(worker, "dispatch_post_commit_push") as push:
+            self.assertEqual(worker._process_reminders(), 0)
+        in_app.assert_not_called()
+        email.assert_not_called()
+        push.assert_not_called()
 
     def test_worker_emails_trial_and_paid_once_without_losing_in_app_or_push(self):
         with self.engine.begin() as db:

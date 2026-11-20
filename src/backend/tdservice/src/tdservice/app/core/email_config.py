@@ -1,11 +1,10 @@
 import os
-from importlib import resources
-from json import load
 
 from pydantic import BaseModel
 
 from tdservice.app.core.config import get_env as _get_env
 from tdservice.app.core.config import get_env_int as _get_env_int
+from tdservice.app.core.config import load_config_data
 
 
 class EmailConfig(BaseModel):
@@ -26,8 +25,7 @@ class EmailConfig(BaseModel):
 
 
 def get_value(data: dict, key: str, env: str, default=None):
-    """Env var > config.json (nunca presente en despliegues reales) > default.
-    Delega el lookup de env var en config.py para no duplicar esa logica."""
+    """Prefiere la variable de entorno al archivo de configuración."""
     return _get_env(env, data.get(key, default))
 
 
@@ -36,17 +34,7 @@ def get_int_value(data: dict, key: str, env: str, default=None):
 
 
 def load_email_config(config_path: str = "config.json") -> EmailConfig:
-    data = {}
-
-    package_name = __package__.split(".")[0] if __package__ else "tdservice"
-
-    try:
-        with resources.files(package_name).joinpath(config_path).open(
-            "r", encoding="utf-8"
-        ) as f:
-            data = load(f)
-    except FileNotFoundError:
-        pass
+    data = load_config_data(config_path)
 
     smtp_email_from = get_value(data, "smtp_email_from", "SMTP_EMAIL_FROM")
 

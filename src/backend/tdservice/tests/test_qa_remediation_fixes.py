@@ -1,8 +1,10 @@
 import os
 import unittest
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("FIREBASE_ENABLED", "false")
@@ -22,7 +24,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from tdservice.app.api.v1 import contact, cuentas, documents, health, seguridad
+from tdservice.app.api.v1 import auth, contact, cuentas, documents, health, seguridad
 from tdservice.app.core.database import get_db
 from tdservice.app.core.exception_handlers import EXCEPTION_STATUS_MAP, register_global_exception_handlers
 from tdservice.app.core.exceptions import FileTooLargeError, LocationCoverageError
@@ -117,6 +119,53 @@ def _make_memory_session():
 
 
 class QaRemediationFixesTests(unittest.TestCase):
+    def test_refresh_transient_failure_does_not_report_invalid_credentials(self):
+        from sqlalchemy.exc import OperationalError
+
+        app = FastAPI()
+        app.include_router(auth.router, prefix="/api")
+        db = Mock()
+        service = Mock()
+        service.refresh.side_effect = OperationalError(None, None, RuntimeError("private fixture"))
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[auth.get_refresh_token_service] = lambda: service
+        with TestClient(app) as client:
+            response = client.post("/api/auth/refresh", json={"refresh_token": "fixture"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.headers.get("retry-after"), "1")
+        self.assertNotIn("private fixture", response.text)
+        self.assertNotIn("www-authenticate", response.headers)
+        db.rollback.assert_called_once()
+
+    def test_refresh_route_preserves_success_and_only_typed_rejection_returns_401(self):
+        from tdservice.app.services.refresh_token_service import InvalidRefreshToken
+
+        app = FastAPI()
+        app.include_router(auth.router, prefix="/api")
+        db, service = Mock(), Mock()
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[auth.get_refresh_token_service] = lambda: service
+        with TestClient(app, raise_server_exceptions=False) as client:
+            service.refresh.return_value = {
+                "refresh_token": "fixture", "access_token": "access-fixture", "user_id": 7,
+                "token_type": "bearer", "access_token_expires_in": 300,
+            }
+            response = client.post("/api/auth/refresh", json={"refresh_token": "fixture"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["refresh_token"], "fixture")
+            db.rollback.assert_not_called()
+
+            service.refresh.side_effect = InvalidRefreshToken("Refresh token inválido, expirado o revocado")
+            response = client.post("/api/auth/refresh", json={"refresh_token": "fixture"})
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.headers.get("www-authenticate"), "Bearer")
+            db.rollback.assert_called_once()
+
+            service.refresh.side_effect = ValueError("fixture inesperada")
+            response = client.post("/api/auth/refresh", json={"refresh_token": "fixture"})
+            self.assertEqual(response.status_code, 500)
+            self.assertNotIn("fixture inesperada", response.text)
+
     def test_password_reset_timestamptz_and_utc_expiry(self):
         self.assertTrue(PasswordReset.__table__.c.expires_at.type.timezone)
         valid_reset = PasswordReset(
@@ -178,6 +227,18 @@ class QaRemediationFixesTests(unittest.TestCase):
         app.dependency_overrides[get_db] = lambda: BrokenDb()
         err = client.get("/api/health")
         self.assertEqual(err.status_code, 503)
+
+    def test_subscription_readiness_is_separate_and_returns_503_until_ready(self):
+        app = FastAPI()
+        app.include_router(health.router, prefix="/api")
+        app.dependency_overrides[get_db] = lambda: None
+        with TestClient(app) as client:
+            for ready, status_code in ((False, 503), (True, 200)):
+                with patch.object(health, "subscription_schema_ready", return_value=ready, create=True):
+                    response = client.get("/api/health/subscriptions")
+                    self.assertEqual(response.status_code, status_code)
+                    if ready:
+                        self.assertEqual(response.json(), {"ok": True})
 
     def test_public_contact_persistence_and_idempotency(self):
         _, _, db = _make_memory_session()
@@ -266,6 +327,36 @@ class QaRemediationFixesTests(unittest.TestCase):
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["items"][0]["accion"], "ADMIN_TEST_AUDIT")
         self.assertEqual(data["items"][0]["usuario_email"], "sec@tiendabolsillo.com")
+
+    def test_document_disk_download_uses_only_the_registered_file_of_the_owner(self):
+        app = FastAPI()
+        app.include_router(documents.router, prefix="/api")
+        app.dependency_overrides[get_db] = lambda: None
+        app.dependency_overrides[get_current_user] = lambda: None
+        payload = b"%PDF-1.4\nsynthetic document"
+        with TemporaryDirectory() as temporary, TestClient(app) as client:
+            root = Path(temporary)
+            record = SimpleNamespace(contenido_pdf=None, nombre_archivo="fixture.pdf", mime_type="application/pdf")
+            for owner_type, directory in (("CLIENTE", "clientes"), ("PROVEEDOR", "proveedores")):
+                with self.subTest(owner_type=owner_type):
+                    target = root / directory / "6" / "identity" / record.nombre_archivo
+                    target.parent.mkdir(parents=True)
+                    target.write_bytes(payload)
+                    record.cliente_id = 6 if owner_type == "CLIENTE" else None
+                    record.proveedor_id = 6 if owner_type == "PROVEEDOR" else None
+                    with patch.object(documents, "get_upload_base_dir", return_value=temporary), \
+                         patch.object(documents, "_get_owned_document", return_value=(owner_type, record)):
+                        for valid in (target.relative_to(root), target):
+                            record.ruta_archivo = str(valid)
+                            response = client.get("/api/documents/me/1/download")
+                            self.assertEqual(response.status_code, 200)
+                            self.assertEqual(response.content, payload)
+                            self.assertEqual(response.headers["content-type"], "application/pdf")
+                        record.ruta_archivo = str(target.with_name("missing.pdf"))
+                        self.assertEqual(client.get("/api/documents/me/1/download").status_code, 404)
+                        record.cliente_id = record.proveedor_id = 7
+                        record.ruta_archivo = str(target)
+                        self.assertEqual(client.get("/api/documents/me/1/download").status_code, 404)
 
     def test_document_download_preserves_png_mime_and_cuentas_admin(self):
         engine, SessionLocal, cleanup_db = _make_memory_session()

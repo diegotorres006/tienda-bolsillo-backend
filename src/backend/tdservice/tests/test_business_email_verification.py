@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("FIREBASE_ENABLED", "false")
@@ -24,7 +24,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tdservice.app.api.v1 import business_email_auth
 from tdservice.app.core.database import get_db
@@ -36,6 +37,7 @@ from tdservice.app.core.exceptions import BaseAppException, RUCAlreadyExistsErro
 from tdservice.app.core.rate_limit import _buckets
 from tdservice.app.models import (
     BusinessEmailVerification,
+    BusinessEmailVerificationHistory,
     EstadoUsuarioEnum,
     RolUsuarioEnum,
     TipoDocumentoEnum,
@@ -145,17 +147,36 @@ def _fake_signup_response(email: str) -> UsuarioProveedorSignupResponse:
 
 class BusinessEmailVerificationTests(unittest.TestCase):
     def setUp(self):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
         _buckets.clear()
-        self.engine = create_engine(
-            "sqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.engine = create_engine(f"sqlite:///{Path(temporary.name, 'otp.sqlite').as_posix()}")
+        self.addCleanup(self.engine.dispose)
         BusinessEmailVerification.__table__.create(bind=self.engine)
+        BusinessEmailVerificationHistory.__table__.create(bind=self.engine)
         Usuario.__table__.create(bind=self.engine)
         self.SessionLocal = sessionmaker(
             bind=self.engine, autocommit=False, autoflush=False
         )
+        dispatch = BusinessEmailVerificationService._dispatch_email_background
+        self.dispatch = dispatch
+        self.threads = []
+
+        def track(service, *args):
+            thread = dispatch(service, *args)
+            self.threads.append(thread)
+            return thread
+
+        self.enterContext(patch.object(BusinessEmailVerificationService, "_dispatch_email_background", track))
+
+        def finish_workers():
+            for thread in self.threads:
+                thread.join(3)
+                self.assertFalse(thread.is_alive())
+
+        self.addCleanup(finish_workers)
 
         app = FastAPI()
         app.add_exception_handler(BaseAppException, app_exception_handler)
@@ -218,6 +239,113 @@ class BusinessEmailVerificationTests(unittest.TestCase):
         )
         self.assertEqual(verify_res.status_code, 200, verify_res.text)
         return data, code, verify_res.json()["verification_proof"]
+
+    def test_request_commits_one_history_entry_before_scheduling_delivery(self):
+        from sqlalchemy import text
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        def check_committed(*_args):
+            with self.SessionLocal() as db:
+                row = db.execute(text("SELECT status, attempted_at FROM business_email_verification_history")).one()
+                self.assertEqual(tuple(row), ("pending", None))
+
+        with patch.object(BusinessEmailVerificationService, "_dispatch_email_background", side_effect=check_committed) as schedule:
+            response = self.client.post("/api/auth/business-email/request", json=self._request_payload())
+        self.assertEqual(response.status_code, 200)
+        schedule.assert_called_once()
+
+    def _capture_scheduled_delivery(self, **overrides):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        with patch.object(BusinessEmailVerificationService, "_dispatch_email_background") as schedule:
+            response = self.client.post("/api/auth/business-email/request", json=self._request_payload(**overrides))
+        self.assertEqual(response.status_code, 200)
+        schedule.assert_called_once()
+        return response.json(), schedule.call_args.args
+
+    def test_worker_does_not_send_a_replaced_or_an_expired_issue(self):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        first, old = self._capture_scheduled_delivery()
+        with self.SessionLocal.begin() as db:
+            db.query(BusinessEmailVerification).one().last_sent_at -= timedelta(minutes=2)
+        _, expired = self._capture_scheduled_delivery(challenge=first["challenge"])
+        with self.SessionLocal.begin() as db:
+            db.query(BusinessEmailVerification).one().code_expires_at = datetime.now() - timedelta(seconds=1)
+
+        sender = Mock()
+        service = BusinessEmailVerificationService(email_service=sender)
+        for args in (old, expired):
+            thread = self.dispatch(service, *args)
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+        sender.send_verification_email.assert_not_called()
+        with self.SessionLocal() as db:
+            rows = db.query(BusinessEmailVerificationHistory).all()
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(row.status == "failed" and row.attempted_at is None for row in rows))
+
+    def test_late_result_does_not_change_the_new_issue(self):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        first, old = self._capture_scheduled_delivery()
+        called, release = threading.Event(), threading.Event()
+
+        def delayed_result(**_kwargs):
+            called.set()
+            release.wait(3)
+            return False
+
+        sender = Mock()
+        sender.send_verification_email.side_effect = delayed_result
+        service = BusinessEmailVerificationService(email_service=sender)
+        thread = self.dispatch(service, *old)
+        try:
+            self.assertTrue(called.wait(2))
+            with self.SessionLocal.begin() as db:
+                db.query(BusinessEmailVerification).one().last_sent_at -= timedelta(minutes=2)
+            _, new = self._capture_scheduled_delivery(challenge=first["challenge"])
+        finally:
+            release.set()
+            thread.join(3)
+        self.assertFalse(thread.is_alive())
+        with self.SessionLocal() as db:
+            self.assertEqual(db.query(BusinessEmailVerification).one().delivery_status, "pending")
+            previous = db.get(BusinessEmailVerificationHistory, old[2])
+            self.assertEqual(previous.status, "failed")
+            self.assertIsNotNone(previous.finished_at)
+            self.assertEqual(db.get(BusinessEmailVerificationHistory, new[2]).status, "pending")
+
+    def test_otp_history_distinguishes_definite_rejection_from_uncertain_delivery(self):
+        from requests.exceptions import ReadTimeout
+        from tdservice.app.core.email_config import email_config
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+        from tdservice.app.services.email_service import EmailService
+
+        sender = EmailService()
+        sender.api_url = "https://provider.invalid/send"
+        sender.api_key = "api-" + "x" * 32
+        sender.from_email = "sender@example.invalid"
+        sender.from_name = "QA"
+        service = BusinessEmailVerificationService(email_service=sender)
+        for email, effect, expected in (("reject", Mock(status_code=400), "failed"), ("timeout", ReadTimeout(), "uncertain")):
+            with self.subTest(outcome=expected):
+                response, args = self._capture_scheduled_delivery(email=f"{email}@example.com")
+                with patch.object(email_config, "email_provider", "smtp2go"), patch("requests.post", side_effect=[effect]) as post:
+                    thread = self.dispatch(service, *args)
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                post.assert_called_once()
+                self.assertNotIn("api_key", post.call_args.kwargs["json"])
+                with self.SessionLocal() as db:
+                    history = db.get(BusinessEmailVerificationHistory, args[2])
+                    self.assertEqual(history.status, expected)
+                    self.assertIsNotNone(history.attempted_at)
+                    self.assertIsNotNone(history.finished_at)
+                    delivery = service.get_delivery_status(db, response["email"], response["challenge"])
+                    self.assertEqual(set(delivery), {"delivery_status", "delivery_error"})
+                    self.assertEqual(delivery["delivery_status"], "failed")
+                    self.assertIn("No se pudo confirmar", delivery["delivery_error"])
 
     def test_request_stores_hashed_secrets_sends_hex_code_and_avoids_creating_user(self):
         captured = []
@@ -545,6 +673,9 @@ class BusinessEmailVerificationTests(unittest.TestCase):
             self.assertEqual(created.status_code, 201, created.text)
             self.assertEqual(created.json()["usuario"]["id"], 77)
             self.assertEqual(created.json()["proveedor"]["id"], 44)
+            with self.SessionLocal() as db:
+                self.assertEqual(db.query(BusinessEmailVerification).count(), 0)
+                self.assertEqual(db.query(BusinessEmailVerificationHistory).count(), 1)
 
             docs_passed = captured_docs[-1]
             self.assertIn(TipoDocumentoEnum.RUC_DOC, docs_passed)
@@ -577,7 +708,6 @@ TEST_POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 class BusinessEmailPostgresConcurrencyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from pathlib import Path
         from uuid import uuid4
         from sqlalchemy import text
         from sqlalchemy.engine import make_url
@@ -601,6 +731,9 @@ class BusinessEmailPostgresConcurrencyTests(unittest.TestCase):
                 )
             )
             BusinessEmailVerification.__table__.create(conn)
+            migration = Path(__file__).resolve().parents[4] / "database/migrations/125_business_email_verification_history.sql"
+            for _ in range(2):
+                conn.exec_driver_sql(migration.read_text(encoding="utf-8"))
         cls.SessionLocal = sessionmaker(
             bind=cls.engine, autocommit=False, autoflush=False
         )
@@ -615,6 +748,75 @@ class BusinessEmailPostgresConcurrencyTests(unittest.TestCase):
             with cls.admin.connect() as conn:
                 conn.execute(text(f"DROP SCHEMA IF EXISTS {cls.schema} CASCADE"))
             cls.admin.dispose()
+
+    def _issue_with_callback_captured(self, service, address):
+        from tdservice.app.schemas.request.business_email import BusinessEmailRequestPayload
+
+        payload = BusinessEmailRequestPayload(usuario={
+            "email": address, "password": "ClaveSegura123!",
+            "acepta_terminos": True, "acepta_uso_datos": True,
+        }, telefono="0991234567")
+        _buckets.clear()
+        with patch.object(service, "_dispatch_email_background") as schedule, self.SessionLocal() as db:
+            service.request_verification(db, payload, "127.0.0.10")
+        schedule.assert_called_once()
+        return schedule.call_args.args
+
+    def test_concurrent_callbacks_claim_only_one_send(self):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        called, release = threading.Event(), threading.Event()
+
+        def wait_for_release(**_kwargs):
+            called.set()
+            return release.wait(3)
+
+        sender = Mock()
+        sender.send_verification_email.side_effect = wait_for_release
+        service = BusinessEmailVerificationService(email_service=sender)
+        args = self._issue_with_callback_captured(service, "one-send@example.com")
+        first = service._dispatch_email_background(*args)
+        try:
+            self.assertTrue(called.wait(2))
+            second = service._dispatch_email_background(*args)
+            second.join(2)
+            self.assertFalse(second.is_alive())
+            sender.send_verification_email.assert_called_once()
+        finally:
+            release.set()
+            first.join(3)
+        self.assertFalse(first.is_alive())
+        with self.SessionLocal() as db:
+            row = db.get(BusinessEmailVerificationHistory, args[2])
+            self.assertEqual(row.status, "sent")
+            self.assertIsNotNone(row.finished_at)
+
+    def test_callback_checks_expiry_after_waiting_for_current_row(self):
+        from tdservice.app.services.business_email_verification_service import BusinessEmailVerificationService
+
+        sender = Mock()
+        service = BusinessEmailVerificationService(email_service=sender)
+        args = self._issue_with_callback_captured(service, "await-lock@example.com")
+        attempting = threading.Event()
+        select_current = service._locked_delivery_record
+
+        def signal_before_lock(db, email):
+            attempting.set()
+            return select_current(db, email)
+
+        with patch.object(service, "_locked_delivery_record", side_effect=signal_before_lock):
+            with self.SessionLocal.begin() as db:
+                record = select_current(db, args[0])
+                thread = service._dispatch_email_background(*args)
+                self.assertTrue(attempting.wait(2))
+                record.code_expires_at = datetime.now() - timedelta(seconds=1)
+            thread.join(3)
+            self.assertFalse(thread.is_alive())
+        sender.send_verification_email.assert_not_called()
+        with self.SessionLocal() as db:
+            row = db.get(BusinessEmailVerificationHistory, args[2])
+            self.assertEqual(row.status, "failed")
+            self.assertIsNone(row.attempted_at)
 
     def test_concurrent_complete_registration_is_single_use_under_postgres_row_lock(self):
         from concurrent.futures import ThreadPoolExecutor

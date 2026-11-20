@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -80,11 +81,17 @@ def _build_card_response(payment: PagoTarjeta, mensaje: str | None = None) -> Ca
 
 @router.get("/disponible")
 def card_available() -> dict[str, bool]:
-    """Informa si la pasarela de tarjetas está disponible para procesamiento."""
-    return {"enabled": True}
+    """Informa si el simulador de tarjetas está disponible en este entorno."""
+    environment = (os.getenv("ENVIRONMENT") or os.getenv("ENV") or "").strip().lower()
+    return {"enabled": environment in {"dev", "development", "local", "test"}}
 
 
-@router.post("/checkout", response_model=CardPaymentResponse)
+def require_card_simulator() -> None:
+    if not card_available()["enabled"]:
+        raise HTTPException(status_code=503, detail="El pago con tarjeta no está disponible en este entorno.")
+
+
+@router.post("/checkout", response_model=CardPaymentResponse, dependencies=[Depends(require_card_simulator)])
 async def card_checkout(
     req: CardCheckoutRequest,
     user: Usuario = Depends(get_current_user),
@@ -170,7 +177,7 @@ async def card_checkout(
     return _build_card_response(payment, mensaje="Sesión de pago con tarjeta creada.")
 
 
-@router.post("/process", response_model=CardPaymentResponse)
+@router.post("/process", response_model=CardPaymentResponse, dependencies=[Depends(require_card_simulator)])
 async def card_process_payment(
     req: CardProcessPaymentRequest,
     user: Usuario = Depends(get_current_user),
@@ -243,7 +250,7 @@ async def card_verify(
     return _build_card_response(payment)
 
 
-@router.post("/webhook", status_code=202)
+@router.post("/webhook", status_code=202, dependencies=[Depends(require_card_simulator)])
 async def card_webhook(
     request: Request,
     db: Session = Depends(get_db),

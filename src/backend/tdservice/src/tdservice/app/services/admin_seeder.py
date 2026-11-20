@@ -10,21 +10,18 @@ from tdservice.app.utils.password import hash_password
 
 logger = logging.getLogger("tdservice")
 
-_ADMIN_EMAIL = "adigitalkiosko@gmail.com"
-_ADMIN_PASSWORD = "DigitalKiosko123#"
 
-
-def seed_admin() -> None:
+def seed_admin(email: str, password: str) -> None:
     db: Session = SessionLocal()
     try:
-        existing = db.query(Usuario).filter(Usuario.email == _ADMIN_EMAIL).first()
+        existing = db.query(Usuario).filter(Usuario.email == email).first()
         if existing:
             return
 
         now = datetime.now()
         admin = Usuario(
-            email=_ADMIN_EMAIL,
-            password_hash=hash_password(_ADMIN_PASSWORD),
+            email=email,
+            password_hash=hash_password(password),
             acepta_terminos=True,
             acepta_uso_datos=True,
             fecha_aceptacion_terminos=now,
@@ -37,9 +34,9 @@ def seed_admin() -> None:
 
         db.add(UsuarioRol(usuario_id=admin.id, rol=RolUsuarioEnum.ADMINISTRADOR, activo=True))
         db.commit()
-        logger.info("Admin seed: cuenta administrador creada (%s)", _ADMIN_EMAIL)
-    except Exception as e:
+        logger.info("Admin seed: cuenta administrativa local creada")
+    except Exception:
         db.rollback()
-        logger.error("Admin seed: error al crear cuenta admin: %s", e)
+        logger.error("Admin seed: error al crear la cuenta administrativa local")
     finally:
         db.close()

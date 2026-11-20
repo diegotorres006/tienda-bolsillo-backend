@@ -13,6 +13,7 @@ from fastapi import (
 )
 from fastapi.security import HTTPAuthorizationCredentials
 from jose import JWTError
+from sqlalchemy.exc import OperationalError, TimeoutError as DatabaseTimeoutError
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.config import DB_CONFIG
@@ -73,7 +74,7 @@ from tdservice.app.services.interfaces.refresh_token_service import IRefreshToke
 from tdservice.app.services.login_service import get_login_service
 from tdservice.app.services.password_reset_service import get_password_reset_service
 from tdservice.app.services.password_update_service import get_password_update_service
-from tdservice.app.services.refresh_token_service import get_refresh_token_service
+from tdservice.app.services.refresh_token_service import InvalidRefreshToken, get_refresh_token_service
 from tdservice.app.utils.crypto import hash_for_lookup
 from tdservice.app.utils.identification import get_natural_person_ruc_variant
 
@@ -312,9 +313,8 @@ async def forgot_password_options():
     summary="Verificar código de reseteo",
     description="Valida el código de 6 dígitos enviado por email sin cambiar aún la contraseña.",
 )
-async def verify_reset_code(
+def verify_reset_code(
     request: VerifyResetCodeRequest,
-    db: Session = Depends(get_db),
     password_update_service: IPasswordUpdateService = Depends(get_password_update_service),
 ) -> VerifyResetCodeResponse:
     return password_update_service.verify_reset_code(email=request.email, code=request.code)
@@ -337,9 +337,8 @@ async def verify_reset_code_options():
     summary="Cambiar la contraseña con un token de reseteo valido",
     description="Endpoint para cambiar la contraseña usando un token de reseteo valido",
 )
-async def reset_password(
+def reset_password(
     request: ResetPasswordRequest,
-    db: Session = Depends(get_db),
     password_update_service: IPasswordUpdateService = Depends(get_password_update_service),
 ) -> ResetPasswordResponse:
     return password_update_service.reset_password(request)
@@ -512,7 +511,7 @@ async def resend_verification(
     response_model=LoginResponse,
     status_code=status.HTTP_200_OK,
     summary="Renovar access token usando refresh token",
-    description="Valida el refresh token, lo revoca (token rotation) y emite un nuevo par access+refresh.",
+    description="Emite un access token y extiende la vigencia del mismo refresh token.",
 )
 def refresh_token(
     data: RefreshTokenRequest,
@@ -521,20 +520,20 @@ def refresh_token(
 ):
     try:
         return refresh_token_service.refresh(db, data.refresh_token)
-    except ValueError as e:
+    except InvalidRefreshToken as exc:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e),
+            detail=str(exc),
             headers={"WWW-Authenticate": "Bearer"},
-        )
-    except Exception:
-        # Conflicto de BD por request simultáneo con el mismo token → tratar como inválido
-        logger.warning("Conflicto inesperado en /auth/refresh, token posiblemente ya usado")
+        ) from exc
+    except (OperationalError, DatabaseTimeoutError) as exc:
+        db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Refresh token inválido o ya utilizado",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo renovar la sesión en este momento. Reintenta.",
+            headers={"Retry-After": "1"},
+        ) from exc
 
 
 @router.post(

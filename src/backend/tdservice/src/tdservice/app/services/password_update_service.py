@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
@@ -11,12 +13,7 @@ from tdservice.app.core.exceptions import (
 from tdservice.app.core.security import get_password_hash, verify_password
 from tdservice.app.models.enums import EstadoPasswordResetEnum
 from tdservice.app.models.PasswordReset import PasswordReset
-from tdservice.app.repository.user_repository import (
-    get_user_by_email,
-    invalidate_all_reset_tokens,
-    mark_reset_token_as_used,
-    update_user_password,
-)
+from tdservice.app.models.Usuario import Usuario
 from tdservice.app.schemas.request.reset_password import ResetPasswordRequest
 from tdservice.app.schemas.response.reset_password import ResetPasswordResponse
 from tdservice.app.schemas.response.verify_reset_code import VerifyResetCodeResponse
@@ -38,55 +35,81 @@ class PasswordUpdateService(IPasswordUpdateService):
     def __init__(self, db: Session):
         self.db = db
 
-    def _find_matching_reset(self, code: str, email: str | None = None) -> tuple[PasswordReset, str]:
-        """Busca un reset activo que coincida con el código (y opcionalmente email)."""
-        query = self.db.query(PasswordReset).filter(
+    def _active_resets(self):
+        return self.db.query(PasswordReset).filter(
             PasswordReset.estado == EstadoPasswordResetEnum.ACTIVO,
             PasswordReset.used_at.is_(None),
         )
-        if email:
-            query = query.filter(PasswordReset.email == email.strip().lower())
 
-        candidates: list[PasswordReset] = query.order_by(PasswordReset.created_at.desc()).all()
+    def _locked_user(self, condition) -> Usuario | None:
+        return self.db.query(Usuario).filter(condition).with_for_update().populate_existing().first()
 
-        # El código es de solo 6 dígitos y vive hasta RESET_TOKEN_EXPIRE_MINUTES
-        # sin ningún rate limiting en el endpoint, así que sin este límite de
-        # intentos era adivinable por fuerza bruta (~1M combinaciones). Se
-        # bloquea sobre el reset más reciente, que es el que de hecho se
-        # intenta verificar.
-        if candidates and candidates[0].intentos_fallidos >= _MAX_RESET_ATTEMPTS:
+    @staticmethod
+    def _check_attempts(record: PasswordReset) -> None:
+        if record.intentos_fallidos >= _MAX_RESET_ATTEMPTS:
             raise InvalidResetTokenError(
                 "Demasiados intentos fallidos. Solicita un nuevo codigo de verificacion"
             )
 
-        # El filtro por email ya corrió en la query de arriba cuando se pasó
-        # uno -- acá solo queda comparar el código contra el hash Argon2 de
-        # cada candidato (ya no hace falta decodificar nada, pr.email es la
-        # fuente de verdad).
-        matches: list[tuple[PasswordReset, str]] = [
-            (pr, pr.email) for pr in candidates if verify_password(code, pr.code_hash)
-        ]
+    def _check_usable(self, record: PasswordReset) -> None:
+        if record.is_used() or record.estado != EstadoPasswordResetEnum.ACTIVO:
+            raise ResetTokenAlreadyUsedError("El codigo ya fue utilizado")
+        if record.is_expired():
+            raise ExpiredResetTokenError("El codigo ha expirado")
+        self._check_attempts(record)
+
+    def _find_scoped_reset(self, email: str, code: str) -> tuple[PasswordReset, Usuario]:
+        normalized = email.strip().lower()
+        user = self._locked_user(Usuario.email == normalized)
+        if user is None:
+            raise InvalidResetTokenError("Codigo de verificacion invalido")
+        record = (self._active_resets().filter(PasswordReset.usuario_id == user.id)
+                  .order_by(PasswordReset.created_at.desc(), PasswordReset.id.desc())
+                  .with_for_update().populate_existing().first())
+        if record is None or record.email.strip().lower() != normalized:
+            raise InvalidResetTokenError("Codigo de verificacion invalido")
+        self._check_usable(record)
+        if not verify_password(code, record.code_hash):
+            record.intentos_fallidos += 1
+            self.db.commit()
+            raise InvalidResetTokenError("Codigo de verificacion invalido")
+        return record, user
+
+    def _find_legacy_reset(self, code: str) -> tuple[PasswordReset, Usuario]:
+        # Compatibilidad con los clientes móviles que aún no envían correo.
+        candidates = self._active_resets().order_by(PasswordReset.created_at.desc()).all()
+        if candidates:
+            self._check_attempts(candidates[0])
+        matches = [(r.id, r.usuario_id, r.code_hash) for r in candidates if verify_password(code, r.code_hash)]
 
         if not matches:
             if candidates:
-                candidates[0].intentos_fallidos += 1
-                self.db.commit()
+                latest = (self._active_resets().filter(PasswordReset.id == candidates[0].id)
+                          .with_for_update().populate_existing().first())
+                if latest is not None:
+                    self._check_attempts(latest)
+                    latest.intentos_fallidos += 1
+                    self.db.commit()
             raise InvalidResetTokenError("Codigo de verificacion invalido")
 
         if len(matches) > 1:
             raise InvalidResetTokenError("Codigo ambiguo. Solicita un nuevo codigo de verificacion")
 
-        return matches[0]
+        reset_id, user_id, verified_hash = matches[0]
+        user = self._locked_user(Usuario.id == user_id)
+        if user is None:
+            raise EmailNotFoundError("No existe el usuario asociado al token de reseteo")
+        record = (self.db.query(PasswordReset).filter(PasswordReset.id == reset_id)
+                  .with_for_update().populate_existing().first())
+        if (record is None or record.usuario_id != user.id or record.code_hash != verified_hash
+                or record.email.strip().lower() != user.email.strip().lower()):
+            raise InvalidResetTokenError("Codigo de verificacion invalido")
+        self._check_usable(record)
+        return record, user
 
     def verify_reset_code(self, email: str, code: str) -> VerifyResetCodeResponse:
         """Valida un código de reset sin cambiar aún la contraseña."""
-        match, _ = self._find_matching_reset(code=code, email=email)
-
-        if match.is_expired():
-            raise ExpiredResetTokenError("El codigo ha expirado")
-
-        if match.is_used():
-            raise ResetTokenAlreadyUsedError("El codigo ya fue utilizado")
+        self._find_scoped_reset(email, code)
 
         return VerifyResetCodeResponse(
             message="Codigo de verificacion valido",
@@ -97,30 +120,21 @@ class PasswordUpdateService(IPasswordUpdateService):
         """
         Cambia la contrasena usando token valido
         """
-        match, email = self._find_matching_reset(
-            code=request.code,
-            email=request.email,
-        )
-
-        if match.is_expired():
-            raise ExpiredResetTokenError("El codigo ha expirado")
-
-        if match.is_used():
-            raise ResetTokenAlreadyUsedError("El codigo ya fue utilizado")
-
-        user = get_user_by_email(self.db, email)
-        if not user:
-            raise EmailNotFoundError(
-                "No existe el usuario asociado al token de reseteo"
+        try:
+            record, user = (self._find_scoped_reset(request.email, request.code) if request.email is not None
+                            else self._find_legacy_reset(request.code))
+            user.password_hash = get_password_hash(request.new_password)
+            user.updated_at = datetime.now()
+            record.used_at = datetime.now(UTC)
+            record.estado = EstadoPasswordResetEnum.INACTIVO
+            self.db.flush()
+            self._active_resets().filter(PasswordReset.usuario_id == user.id).update(
+                {PasswordReset.estado: EstadoPasswordResetEnum.INACTIVO}, synchronize_session=False,
             )
-
-        new_password_hash = get_password_hash(request.new_password)
-        update_user_password(
-            db=self.db, usuario_id=user.id, new_password_hash=new_password_hash
-        )
-
-        mark_reset_token_as_used(self.db, match.id)
-        invalidate_all_reset_tokens(self.db, user.id)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
         return ResetPasswordResponse(
             message="La contrasena ha sido actualizada exitosamente", success=True

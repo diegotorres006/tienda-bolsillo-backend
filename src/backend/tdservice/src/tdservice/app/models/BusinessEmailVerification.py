@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Integer, String, Text, TIMESTAMP
+from sqlalchemy import Boolean, CheckConstraint, Integer, String, Text, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tdservice.app.core.database import Base
@@ -37,3 +37,20 @@ class BusinessEmailVerification(Base):
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, nullable=False, default=datetime.now, onupdate=datetime.now
     )
+
+
+class BusinessEmailVerificationHistory(Base):
+    __tablename__ = "business_email_verification_history"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'uncertain', 'sent', 'failed')",
+            name="ck_business_email_verification_history_status",
+        ),
+    )
+
+    challenge_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(100), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    attempted_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")

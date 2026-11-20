@@ -4,12 +4,16 @@ import logging
 from tdservice.app.core.database import SessionLocal
 from tdservice.app.services.subscription_notifications import dispatch_post_commit_push
 from tdservice.app.utils.subscription_alerts import process_subscription_reminders
+from tdservice.app.utils.subscription_schema import subscription_schema_ready
 
 logger = logging.getLogger("tdservice.subscription_reminders")
 
 
 def _process_reminders():
     with SessionLocal() as db, db.begin():
+        if not subscription_schema_ready(db):
+            logger.warning("Recordatorios pausados: faltan requisitos de las migraciones 122/126")
+            return 0
         count, push_payloads = process_subscription_reminders(db)
         from tdservice.app.services.subscription_email_reminders import create_subscription_email_reminders
         email_reminders = create_subscription_email_reminders(db)

@@ -6,8 +6,11 @@ Correr con: python -m unittest tests.test_chat_connection_manager
 """
 
 import asyncio
+from inspect import CORO_CLOSED, getcoroutinestate
 import unittest
+from unittest.mock import Mock, patch
 
+from tdservice.app.services import chat_service
 from tdservice.app.services.chat_service import ChatConnectionManager
 
 
@@ -28,6 +31,48 @@ class _FakeWebSocket:
 
 def _run(coro):
     return asyncio.run(coro)
+
+
+class NotifySchedulerTests(unittest.TestCase):
+    def test_discards_the_coroutine_when_there_is_no_running_loop(self):
+        async def notification():
+            self.fail("No se debe ejecutar la notificación sin loop")
+
+        coro = notification()
+        self.addCleanup(coro.close)
+        with patch.object(chat_service, "_main_loop", None):
+            chat_service._schedule_notify(coro)
+        self.assertEqual(getcoroutinestate(coro), CORO_CLOSED)
+
+    def test_discards_the_coroutine_when_loop_closes_before_enqueue(self):
+        async def notification():
+            pass
+
+        coro = notification()
+        self.addCleanup(coro.close)
+        loop = Mock(is_running=Mock(return_value=True))
+        with patch.object(chat_service, "_main_loop", loop), patch.object(
+            asyncio, "run_coroutine_threadsafe", side_effect=RuntimeError("Event loop is closed")
+        ):
+            chat_service._schedule_notify(coro)
+        self.assertEqual(getcoroutinestate(coro), CORO_CLOSED)
+
+    def test_notifies_once_with_a_running_loop(self):
+        received = []
+
+        async def scenario():
+            done = asyncio.Event()
+
+            async def notification():
+                received.append("entregada")
+                done.set()
+
+            with patch.object(chat_service, "_main_loop", asyncio.get_running_loop()):
+                chat_service._schedule_notify(notification())
+                await asyncio.wait_for(done.wait(), timeout=2)
+
+        _run(scenario())
+        self.assertEqual(received, ["entregada"])
 
 
 class ChatConnectionManagerTests(unittest.TestCase):

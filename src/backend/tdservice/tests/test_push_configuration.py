@@ -1,14 +1,20 @@
 """Firebase configuration tests; all SDK I/O and credential reads are mocked."""
 
 import importlib.util
+import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import types
 import unittest
 from unittest.mock import MagicMock, patch
 
 
 PUSH_PATH = Path(__file__).parents[1] / "src/tdservice/notification/push.py"
+FIREBASE_FIELDS = (
+    "type", "project_id", "private_key_id", "private_key", "client_email",
+    "client_id", "auth_uri", "token_uri", "auth_provider_x509_cert_url", "client_x509_cert_url",
+)
 
 
 class PushConfigurationTests(unittest.TestCase):
@@ -67,6 +73,36 @@ class PushConfigurationTests(unittest.TestCase):
     def test_default_enabled_still_requires_credentials(self):
         with self.assertRaisesRegex(RuntimeError, "credenciales válidas de Firebase"):
             self.load_push(initialized=False)
+
+    def test_explicit_mounted_credentials_are_used_without_filling_partial_environment(self):
+        fixture = {name: f"fixture-{name}" for name in FIREBASE_FIELDS}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mounted-firebase.json"
+            path.write_text(json.dumps(fixture), encoding="utf8")
+            self.load_push({"FIREBASE_CREDENTIALS_FILE": str(path), "FIREBASE_PROJECT_ID": "partial"},
+                           initialized=False)
+            self.firebase.credentials.Certificate.assert_called_once_with(fixture)
+            self.files.assert_not_called()
+
+    def test_complete_environment_keeps_priority_over_the_mounted_file(self):
+        fixture = {name: f"fixture-{name}" for name in FIREBASE_FIELDS}
+        env = {f"FIREBASE_{name.upper()}": value for name, value in fixture.items()}
+        with TemporaryDirectory() as tmp:
+            env["FIREBASE_CREDENTIALS_FILE"] = str(Path(tmp) / "missing.json")
+            self.load_push(env, initialized=False)
+            self.firebase.credentials.Certificate.assert_called_once_with(
+                {**fixture, "universe_domain": "googleapis.com"}
+            )
+            self.files.assert_not_called()
+
+    def test_invalid_mounted_credentials_fail_without_using_a_local_resource(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mounted-firebase.json"
+            path.write_text('{"project_id": "fixture"}', encoding="utf8")
+            with self.assertRaisesRegex(RuntimeError, "FIREBASE_CREDENTIALS_FILE"):
+                self.load_push({"FIREBASE_CREDENTIALS_FILE": str(path)}, initialized=False)
+            self.firebase.credentials.Certificate.assert_not_called()
+            self.firebase.initialize_app.assert_not_called()
 
     def test_enabled_initializes_once_and_preserves_send_results(self):
         module = self.load_push()

@@ -31,10 +31,12 @@ dependencies = [
 [project.urls]
 Homepage = "https://gitlab.com/Leo1690/tiendabolsillo"
 
+[tool.hatch.build]
+exclude = ["/src/tdservice/config.json", "/src/tdservice/firebase.json"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tdservice"]
 only-include = ["src/tdservice"]
-include = ["src/tdservice/config.json", "src/tdservice/firebase.json"]
 platforms = ["manylinux_x86_64"]
 
 [tool.hatch.metadata]

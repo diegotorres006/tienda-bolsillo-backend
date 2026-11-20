@@ -30,9 +30,9 @@ class EmailPrivacyTests(unittest.TestCase):
     def test_verification_background_error_never_logs_recipient_code_or_raw_exception(self):
         service=BusinessEmailVerificationService();done=threading.Event()
         sender=Mock();sender.send_verification_email.side_effect=RuntimeError('PRIVATE-ERROR-TEXT')
-        with patch.object(service,'_get_email_service',return_value=sender),patch.object(service,'_record_delivery_outcome',side_effect=lambda *args:done.set()):
+        with patch.object(service,'_get_email_service',return_value=sender),patch.object(service,'_claim_delivery',return_value=True),patch.object(service,'_record_delivery_outcome',side_effect=lambda *args:done.set()):
             with self.assertLogs('tdservice.app.services.business_email_verification_service',level='WARNING') as logs:
-                service._dispatch_email_background('private@example.invalid','ab12cd')
+                service._dispatch_email_background('private@example.invalid','ab12cd','not-a-real-challenge',None)
                 self.assertTrue(done.wait(2))
         for record in logs.records:
             for secret in ('private@example.invalid','ab12cd','PRIVATE-ERROR-TEXT'):

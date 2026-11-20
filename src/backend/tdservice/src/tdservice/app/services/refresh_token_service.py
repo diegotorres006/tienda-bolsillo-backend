@@ -15,6 +15,10 @@ from tdservice.app.schemas.response.login_response import LoginResponse
 from tdservice.app.services.interfaces.refresh_token_service import IRefreshTokenService
 
 
+class InvalidRefreshToken(ValueError):
+    pass
+
+
 class RefreshTokenService(IRefreshTokenService):
     """
     Renueva el access token usando sliding window:
@@ -26,18 +30,20 @@ class RefreshTokenService(IRefreshTokenService):
     def refresh(self, db: Session, refresh_token: str) -> LoginResponse:
         try:
             payload = decode_refresh_token(refresh_token)
-        except ValueError as exc:
-            raise ValueError(str(exc))
-
-        user_id = int(payload["sub"])
+            subject = payload["sub"]
+            if not isinstance(subject, str) or not subject.isascii() or not subject.isdecimal():
+                raise ValueError
+            user_id = int(subject)
+        except (ValueError, KeyError) as exc:
+            raise InvalidRefreshToken("Refresh token inválido o malformado") from exc
 
         record = get_valid_refresh_token(db, refresh_token)
-        if record is None:
-            raise ValueError("Refresh token inválido, expirado o revocado")
+        if record is None or record.usuario_id != user_id:
+            raise InvalidRefreshToken("Refresh token inválido, expirado o revocado")
 
         user = db.query(Usuario).filter(Usuario.id == user_id).first()
         if user is None:
-            raise ValueError("Usuario no encontrado")
+            raise InvalidRefreshToken("Refresh token inválido, expirado o revocado")
 
         new_access_token = create_access_token({
             "sub": str(user.id),
@@ -54,7 +60,7 @@ class RefreshTokenService(IRefreshTokenService):
             access_token=new_access_token,
             refresh_token=refresh_token,
             token_type="bearer",
-            user_id=user.id,
+            user_id=user_id,
             access_token_expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         )
 

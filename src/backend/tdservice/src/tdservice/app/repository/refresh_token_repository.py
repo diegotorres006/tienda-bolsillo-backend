@@ -75,8 +75,7 @@ def enforce_device_cap(
 def get_valid_refresh_token(db: Session, token: str) -> RefreshToken | None:
     """
     Obtiene y bloquea la fila del refresh token válido (SELECT FOR UPDATE).
-    Si otra transacción ya la bloqueó, devuelve None en lugar de esperar,
-    evitando que dos refreshes concurrentes con el mismo token ambos progresen.
+    Un bloqueo ocupado falla inmediatamente; no equivale a una credencial inválida.
     """
     now = datetime.now(UTC)
     token_hash = RefreshToken.hash(token)
@@ -87,7 +86,7 @@ def get_valid_refresh_token(db: Session, token: str) -> RefreshToken | None:
             RefreshToken.revoked_at.is_(None),
             RefreshToken.expires_at > now,
         )
-        .with_for_update(skip_locked=True)
+        .with_for_update(nowait=True)
         .first()
     )
 

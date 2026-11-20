@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
@@ -60,18 +60,6 @@ def get_active_reset_tokens(db: Session, usuario_id: int) -> list[PasswordReset]
     ).all()
 
 
-def mark_reset_token_as_used(db: Session, reset_id: int) -> None:
-    """
-    Marca un token de reset como usado despues de cambiar la contrasena.
-    """
-    reset = db.query(PasswordReset).filter(PasswordReset.id == reset_id).first()
-    if reset:
-        reset.used_at = datetime.now(UTC)
-        reset.estado = EstadoPasswordResetEnum.INACTIVO
-        db.commit()
-        logger.info("Marked PasswordReset id=%s as used", reset_id)
-
-
 def invalidate_all_reset_tokens(db: Session, usuario_id: int) -> None:
     """
     Invalida todos los tokens de reseteo de contrasena activos para un usuario.
@@ -124,14 +112,3 @@ def delete_password_reset_by_id(db: Session, reset_id: int) -> None:
         db.delete(reset)
         db.commit()
         logger.info("Deleted PasswordReset id=%s", reset_id)
-
-
-def update_user_password(db: Session, usuario_id: int, new_password_hash: str) -> None:
-    """
-    Actualiza la contrasena de un usuario en la bd.
-    """
-    usuario = db.query(Usuario).filter(Usuario.id == usuario_id).first()
-    if usuario:
-        usuario.password_hash = new_password_hash
-        usuario.updated_at = datetime.now()
-        db.commit()

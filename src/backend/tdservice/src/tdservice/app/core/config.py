@@ -120,20 +120,29 @@ def get_env_float(env_var: str, default=None):
     return float(value)
 
 
-def _load_config(config_path: str) -> AppConfig:
-    data = {}
-
+def load_config_data(config_path: str) -> dict:
+    mounted = os.getenv("TDSERVICE_CONFIG_FILE")
+    if mounted:
+        try:
+            with open(mounted, encoding="utf-8") as f:
+                data = load(f)
+            if not isinstance(data, dict):
+                raise ValueError
+        except (OSError, ValueError):
+            raise RuntimeError("TDSERVICE_CONFIG_FILE debe apuntar a un objeto JSON legible.") from None
+        return data
     package_name = __package__.split(".")[0] if __package__ else "tdservice"
-
     try:
         with resources.files(package_name).joinpath(config_path).open(
             "r", encoding="utf-8"
         ) as f:
-            data = load(f)
+            return load(f)
     except FileNotFoundError:
-        pass
+        return {}
 
-    config = AppConfig(**data)
+
+def _load_config(config_path: str) -> AppConfig:
+    config = AppConfig(**load_config_data(config_path))
 
     config.host = get_env("DB_HOST", config.host)
 

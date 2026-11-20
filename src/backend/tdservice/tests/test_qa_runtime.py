@@ -20,6 +20,7 @@ WORKERS = (
     "subscription_reminders_worker", "expired_accepted_chats_worker", "cleanup_notifications_worker",
     "cleanup_request_images_worker", "orphaned_calls_sweep_worker", "ampliacion_radio_worker",
     "escalamiento_traspaso_worker", "chas_reconciliation_worker", "business_email_worker",
+    "deuna_reconciliation_worker",
 )
 
 
@@ -57,6 +58,7 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
             "tdservice.app.services.chat_service": self.chat,
             "tdservice.app.services.admin_seeder": module("seed", seed_admin=self.seed),
             "tdservice.app.api.router": module("router", router_v1=APIRouter()),
+            "tdservice.app.api.v1.pagos": module("pagos", deuna_reconciliation_worker=self.worker_mocks["deuna_reconciliation_worker"]),
             "tdservice.app.core.events": module("events", register_event_handlers=self.register),
             "tdservice.app.core.exception_handlers": module(
                 "exception_handlers", app_exception_handler=MagicMock(), register_global_exception_handlers=MagicMock(),
@@ -79,9 +81,9 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.register.assert_called_once_with()
             await asyncio.sleep(0)
 
-    async def test_defaults_keep_seed_all_ten_workers_and_shutdown(self):
+    async def test_defaults_skip_admin_seed_and_keep_workers_and_shutdown(self):
         await self.run_lifespan()
-        self.seed.assert_called_once_with()
+        self.seed.assert_not_called()
         self.assertCountEqual(self.started, WORKERS)
         self.assertCountEqual(self.stopped, WORKERS)
         for worker in self.worker_mocks.values():
@@ -114,16 +116,19 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.register.reset_mock()
         self.started.clear()
         self.stopped.clear()
-        with patch.dict(os.environ, {"ENVIRONMENT": "test", "BACKGROUND_WORKERS_ENABLED": "false"}):
+        with patch.dict(os.environ, {
+            "ENVIRONMENT": "test", "BACKGROUND_WORKERS_ENABLED": "false", "SEED_ADMIN_ENABLED": "true",
+            "SEED_ADMIN_EMAIL": "qa-admin@example.test", "SEED_ADMIN_PASSWORD": "test-only-not-a-real-password",
+        }):
             await self.run_lifespan()
-        self.seed.assert_called_once_with()
+        self.seed.assert_called_once_with("qa-admin@example.test", "test-only-not-a-real-password")
         self.assertEqual(self.started, [])
         self.assertEqual(self.stopped, [])
 
-    async def test_opt_out_rejects_nonlocal_environments_before_side_effects(self):
-        for flag in ("SEED_ADMIN_ENABLED", "BACKGROUND_WORKERS_ENABLED"):
+    async def test_nonlocal_rejects_admin_opt_in_and_worker_opt_out_before_side_effects(self):
+        for flag, value in (("SEED_ADMIN_ENABLED", "true"), ("BACKGROUND_WORKERS_ENABLED", "false")):
             for environment in (None, "production", "staging", "unknown"):
-                env = {flag: "false"}
+                env = {flag: value}
                 if environment:
                     env["ENVIRONMENT"] = environment
                 with self.subTest(flag=flag, environment=environment), patch.dict(os.environ, env, clear=True):
@@ -134,6 +139,23 @@ class QaRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.chat._main_loop)
         for worker in self.worker_mocks.values():
             worker.assert_not_called()
+
+    async def test_production_can_explicitly_leave_admin_seed_disabled(self):
+        with patch.dict(os.environ, {"ENVIRONMENT": "production", "SEED_ADMIN_ENABLED": "false"}):
+            await self.run_lifespan()
+        self.seed.assert_not_called()
+        self.assertCountEqual(self.started, WORKERS)
+
+    async def test_admin_opt_in_requires_both_local_credentials_before_side_effects(self):
+        for missing in ("SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD"):
+            env = {"ENVIRONMENT": "test", "SEED_ADMIN_ENABLED": "true",
+                   "SEED_ADMIN_EMAIL": "qa-admin@example.test", "SEED_ADMIN_PASSWORD": "test-only-not-a-real-password"}
+            env[missing] = " "
+            with self.subTest(missing=missing), patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(RuntimeError, missing):
+                    await self.run_lifespan()
+        self.register.assert_not_called()
+        self.seed.assert_not_called()
 
     async def test_invalid_flags_reject_startup(self):
         for flag in ("SEED_ADMIN_ENABLED", "BACKGROUND_WORKERS_ENABLED"):

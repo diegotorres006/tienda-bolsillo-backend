@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from tdservice.app.utils.email_validation import normalize_and_validate_email_deliverability
@@ -16,7 +16,7 @@ from tdservice.app.core.config import get_env_int
 from tdservice.app.core.exceptions import DataUsageNotAcceptedError, TermsNotAcceptedError
 from tdservice.app.core.rate_limit import check_rate_limit
 from tdservice.app.core.security import SECRET_KEY
-from tdservice.app.models import BusinessEmailVerification, Usuario
+from tdservice.app.models import BusinessEmailVerification, BusinessEmailVerificationHistory, Usuario
 from tdservice.app.models.enums import TipoDocumentoEnum
 from tdservice.app.schemas.request.business_email import (
     BusinessEmailRequestPayload,
@@ -28,7 +28,7 @@ from tdservice.app.schemas.response.business_email import (
     BusinessEmailVerifyResponse,
 )
 from tdservice.app.schemas.response.usuario import UsuarioProveedorSignupResponse
-from tdservice.app.services.email_service import EmailService
+from tdservice.app.services.email_service import DurableEmailError, EmailService
 from tdservice.app.services.signup_service import SignupService
 from tdservice.app.utils.password import hash_password, verify_password
 
@@ -138,13 +138,13 @@ class BusinessEmailVerificationService:
                 detail="El correo electrónico ya está registrado.",
             )
 
-        now = datetime.now()
         record = (
             db.query(BusinessEmailVerification)
             .filter(BusinessEmailVerification.email == normalized_email)
             .with_for_update()
             .first()
         )
+        now = datetime.now()
 
         if record is not None:
             if payload.challenge is not None and not hmac.compare_digest(
@@ -164,13 +164,14 @@ class BusinessEmailVerificationService:
 
         code = secrets.token_hex(3)
         challenge = secrets.token_urlsafe(32)
+        challenge_hash = _sha256(challenge)
         password_hashed = hash_password(payload.usuario.password)
 
         code_expires_at = now + timedelta(minutes=CODE_EXPIRE_MINUTES)
         if record is None:
             record = BusinessEmailVerification(
                 email=normalized_email,
-                challenge_hash=_sha256(challenge),
+                challenge_hash=challenge_hash,
                 code_hmac=_code_hmac(normalized_email, code),
                 code_expires_at=code_expires_at,
                 password_hash=password_hashed,
@@ -187,7 +188,11 @@ class BusinessEmailVerificationService:
             )
             db.add(record)
         else:
-            record.challenge_hash = _sha256(challenge)
+            db.execute(update(BusinessEmailVerificationHistory).where(
+                BusinessEmailVerificationHistory.challenge_hash == record.challenge_hash,
+                BusinessEmailVerificationHistory.status == "pending",
+            ).values(status="failed", finished_at=now))
+            record.challenge_hash = challenge_hash
             record.code_hmac = _code_hmac(normalized_email, code)
             record.code_expires_at = code_expires_at
             record.password_hash = password_hashed
@@ -202,6 +207,9 @@ class BusinessEmailVerificationService:
             record.delivery_status = "pending"
             record.delivery_error = None
 
+        db.add(BusinessEmailVerificationHistory(
+            challenge_hash=challenge_hash, email=normalized_email, issued_at=now,
+        ))
         try:
             db.commit()
         except IntegrityError as exc:
@@ -214,7 +222,7 @@ class BusinessEmailVerificationService:
         # Envío en segundo plano (mismo patrón no bloqueante que EmailPreVerificationService)
         # para responder de inmediato y que el usuario pueda abrir la ventana del código al instante.
         bind = db.get_bind()
-        self._dispatch_email_background(normalized_email, code, bind)
+        self._dispatch_email_background(normalized_email, code, challenge_hash, bind)
 
         return BusinessEmailRequestResponse(
             email=normalized_email,
@@ -222,63 +230,73 @@ class BusinessEmailVerificationService:
             expires_in_minutes=CODE_EXPIRE_MINUTES,
         )
 
-    def _record_delivery_outcome(
-        self, bind, email: str, status_val: str, error_msg: str | None
-    ) -> None:
-        if bind is None:
-            return
-        if (
-            getattr(getattr(bind, "dialect", None), "name", None) == "sqlite"
-            and type(getattr(bind, "pool", None)).__name__ == "StaticPool"
-        ):
-            # En pruebas SQLite :memory: con StaticPool una sola conexión se comparte entre hilos.
-            return
-        try:
-            SessionCls = sessionmaker(bind=bind, autocommit=False, autoflush=False)
-            with SessionCls() as session:
-                rec = (
-                    session.query(BusinessEmailVerification)
-                    .filter(BusinessEmailVerification.email == email)
-                    .first()
-                )
-                if rec is not None:
-                    rec.delivery_status = status_val
-                    rec.delivery_error = error_msg
-                    session.commit()
-        except Exception:
-            logger.debug("No se pudo registrar el resultado de entrega de la verificación")
+    @staticmethod
+    def _locked_delivery_record(db: Session, email: str) -> BusinessEmailVerification | None:
+        return db.scalar(select(BusinessEmailVerification).where(
+            BusinessEmailVerification.email == email,
+        ).with_for_update())
 
-    def _dispatch_email_background(self, email: str, code: str, bind=None) -> None:
-        email_service = self._get_email_service()
+    def _claim_delivery(self, bind, email: str, challenge_hash: str) -> bool:
+        history = BusinessEmailVerificationHistory
+        SessionCls = sessionmaker(bind=bind)
+        with SessionCls() as db, db.begin():
+            current = self._locked_delivery_record(db, email)
+            now = datetime.now()
+            pending = update(history).where(history.challenge_hash == challenge_hash, history.status == "pending")
+            if (current is None or current.challenge_hash != challenge_hash
+                    or current.verified_at is not None or current.code_expires_at <= now):
+                db.execute(pending.values(status="failed", finished_at=now))
+                return False
+            claimed = db.scalar(pending.values(status="uncertain", attempted_at=now).returning(history.challenge_hash))
+            return claimed is not None
+
+    def _record_delivery_outcome(self, bind, email: str, challenge_hash: str, outcome: str) -> None:
+        history = BusinessEmailVerificationHistory
+        SessionCls = sessionmaker(bind=bind)
+        with SessionCls() as db, db.begin():
+            current = self._locked_delivery_record(db, email)
+            finished = db.scalar(update(history).where(
+                history.challenge_hash == challenge_hash, history.status == "uncertain",
+                history.attempted_at.is_not(None), history.finished_at.is_(None),
+            ).values(status=outcome, finished_at=datetime.now()).returning(history.challenge_hash))
+            if finished is None or current is None or current.challenge_hash != challenge_hash:
+                return
+            current.delivery_status = "sent" if outcome == "sent" else "failed"
+            current.delivery_error = (None if outcome == "sent" else
+                "No se pudo confirmar la entrega del código. Si no llega, usa reenviar código.")
+
+    def _dispatch_email_background(self, email: str, code: str, challenge_hash: str, bind) -> threading.Thread:
 
         def _send() -> None:
             try:
-                sent = email_service.send_verification_email(
+                if not self._claim_delivery(bind, email, challenge_hash):
+                    return
+            except Exception:
+                logger.warning("No se pudo reclamar la entrega de la verificación")
+                return
+
+            try:
+                sent = self._get_email_service().send_verification_email(
                     email=email,
                     code=code,
                     user_name=None,
                     expires_in_minutes=CODE_EXPIRE_MINUTES,
                 )
-                if sent is False:
-                    logger.warning("El proveedor rechazó el envío de verificación en segundo plano")
-                    self._record_delivery_outcome(
-                        bind,
-                        email,
-                        "failed",
-                        "El servicio de correo no pudo confirmar el envío.",
-                    )
-                else:
-                    self._record_delivery_outcome(bind, email, "sent", None)
+                outcome = "sent" if sent else "failed"
+            except DurableEmailError as exc:
+                outcome = "failed" if exc.outcome in ("failed", "safe_retry") else "uncertain"
             except Exception:
-                logger.warning("No se pudo completar el envío de verificación en segundo plano")
-                self._record_delivery_outcome(
-                    bind,
-                    email,
-                    "failed",
-                    "No se pudo entregar el código al correo indicado. Usa reenviar código si no llega.",
-                )
+                outcome = "uncertain"
+            if outcome != "sent":
+                logger.warning("El envío de verificación no se confirmó")
+            try:
+                self._record_delivery_outcome(bind, email, challenge_hash, outcome)
+            except Exception:
+                logger.warning("No se pudo registrar el resultado de entrega de la verificación")
 
-        threading.Thread(target=_send, daemon=True).start()
+        thread = threading.Thread(target=_send, daemon=True)
+        thread.start()
+        return thread
 
     def get_delivery_status(self, db: Session, email: str, challenge: str) -> dict:
         normalized_email = email.strip().lower()

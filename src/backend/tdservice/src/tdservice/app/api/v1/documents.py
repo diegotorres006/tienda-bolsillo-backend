@@ -16,37 +16,26 @@ from tdservice.app.utils.files import get_upload_base_dir
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-def _resolve_document_path(documento: Documento) -> Path:
+def _resolve_document_path(documento: Documento, owner_type: str) -> Path:
     if not documento.ruta_archivo:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="El documento no tiene ruta de archivo asociada",
         )
 
-    base_dir = Path(get_upload_base_dir()).resolve()
-    stored_path = Path(documento.ruta_archivo)
-
-    candidate_roots = [base_dir, Path.cwd().resolve(), base_dir.parent]
-    if stored_path.is_absolute():
-        candidate_paths = [stored_path]
-    else:
-        candidate_paths = [root / stored_path for root in candidate_roots]
-
-    for candidate in candidate_paths:
-        if candidate.exists():
-            try:
-                candidate.resolve().relative_to(base_dir)
-            except ValueError:
-                pass
-            return candidate.resolve()
-
-    filename_matches: list[Path] = []
-    for root in candidate_roots:
-        if root.exists():
-            filename_matches.extend(root.rglob(documento.nombre_archivo))
-
-    if filename_matches:
-        return filename_matches[0].resolve()
+    directory, owner_id = (
+        ("clientes", documento.cliente_id) if owner_type == "CLIENTE"
+        else ("proveedores", documento.proveedor_id)
+    )
+    try:
+        base_dir = Path(get_upload_base_dir()).resolve(strict=True)
+        stored_path = Path(documento.ruta_archivo)
+        resolved = (base_dir / stored_path).resolve(strict=True)
+        owner_dir = base_dir / directory / str(owner_id)
+        if owner_id is not None and resolved.is_relative_to(owner_dir) and resolved.is_file():
+            return resolved
+    except (OSError, RuntimeError, ValueError):
+        pass
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
@@ -163,7 +152,7 @@ def download_my_document(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ) -> Response:
-    _, documento = _get_owned_document(db, current_user, document_id)
+    owner_type, documento = _get_owned_document(db, current_user, document_id)
 
     if documento.contenido_pdf is not None:
         return Response(
@@ -174,7 +163,7 @@ def download_my_document(
             },
         )
 
-    file_path = _resolve_document_path(documento)
+    file_path = _resolve_document_path(documento, owner_type)
 
     return FileResponse(
         path=str(file_path),

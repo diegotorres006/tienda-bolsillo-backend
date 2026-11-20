@@ -191,13 +191,16 @@ class EmailService(IEmailService):
                 )
             else:
                 if not self.api_key or not re.match(r"^api-[A-Za-z0-9]{32}$", self.api_key):
+                    if business:
+                        raise DurableEmailError("failed", "missing_configuration")
                     raise SMTPEmailError(
                         "API Key inválida o no configurada. Debe tener el formato 'api-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' de SMTP2GO."
                     )
+                if business and not all((self.api_url, self.from_email, self.from_name)):
+                    raise DurableEmailError("failed", "missing_configuration")
                 sender_email = self._require_str(self.from_email, "SMTP_EMAIL_FROM")
                 sender_name = self._require_str(self.from_name, "SMTP_EMAIL_FROM_NAME")
                 payload = {
-                    "api_key": self.api_key,
                     "to": [email],
                     "sender": f"{sender_name} <{sender_email}>",
                     "subject": subject,
@@ -205,9 +208,13 @@ class EmailService(IEmailService):
                     "text_body": text_body,
                     "inlines": [self._smtp2go_logo_inline()],
                 }
-                return self._send_email_request(payload)
+                if business:
+                    return self._send_durable_request(payload)
+                return self._send_email_request({"api_key": self.api_key, **payload})
 
-        except Exception as e:
+        except DurableEmailError:
+            raise
+        except Exception:
             logger.error("No se pudo enviar el correo de verificación.")
             raise SMTPEmailError("No se pudo enviar el correo de verificación.") from None
 

@@ -1,8 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from tdservice.app.core.database import get_db
+from tdservice.app.utils.subscription_schema import subscription_schema_ready
 
 router = APIRouter(tags=["Salud del Servicio"])
 
@@ -26,3 +28,13 @@ def health_check(db: Session = Depends(get_db)):
         "database": "connected",
         "bancos_activos": int(bancos_count or 0),
     }
+
+
+@router.get("/health/subscriptions", summary="Verifica la preparación de los recordatorios de suscripción")
+def subscription_readiness(db: Session = Depends(get_db)):
+    try:
+        if subscription_schema_ready(db):
+            return {"ok": True}
+    except SQLAlchemyError:
+        pass
+    raise HTTPException(status_code=503, detail="Recordatorios de suscripción no disponibles")

@@ -80,6 +80,21 @@ def _get_firebase_creds() -> dict:
     if all(creds.get(key) for key in required_keys):
         return creds
 
+    mounted = _get_env_value("FIREBASE_CREDENTIALS_FILE")
+    if mounted:
+        try:
+            with open(mounted, encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict) or not all(
+                isinstance(data.get(key), str) and data[key].strip() for key in required_keys
+            ):
+                raise ValueError
+        except (OSError, ValueError):
+            raise RuntimeError(
+                "FIREBASE_CREDENTIALS_FILE debe apuntar a un JSON legible con todas las credenciales."
+            ) from None
+        return data
+
     package_name = __package__.split(".")[0] if __package__ else "tdservice"
 
     try:
@@ -93,7 +108,7 @@ def _get_firebase_creds() -> dict:
         raise RuntimeError(
             "No se encontraron credenciales válidas de Firebase. "
             f"Faltan variables FIREBASE_* para: {', '.join(missing)}. "
-            "Configure las variables de entorno o incluya un firebase.json válido."
+            "Configure las variables de entorno o monte el archivo indicado por FIREBASE_CREDENTIALS_FILE."
         )
 
 
