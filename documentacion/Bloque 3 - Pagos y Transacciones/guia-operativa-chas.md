@@ -144,23 +144,23 @@ La base de pruebas partió sin órdenes. La referencia interna del checkout fue 
 
 1. Selección de Premium mensual y del método CHAS.
 
-   ![Selección de Premium mensual y opción Pagar con QR CHAS](capturas/chas/validacion-una-orden-2026-11-17/01-seleccion-del-metodo.jpg)
+   ![Selección de Premium mensual y opción Pagar con QR CHAS](../capturas/chas/validacion-una-orden-2026-11-17/01-seleccion-del-metodo.jpg)
 
 2. QR dinámico de la misma orden, capturado antes del pago. La orden ya se aprobó; no uses la captura para pagar.
 
-   ![QR CHAS de sandbox por USD 5,74, antes de pagar](capturas/chas/validacion-una-orden-2026-11-17/02-qr-chas.jpg)
+   ![QR CHAS de sandbox por USD 5,74, antes de pagar](../capturas/chas/validacion-una-orden-2026-11-17/02-qr-chas.jpg)
 
 3. Comprobante de la transferencia en la app de pruebas.
 
-   ![Transferencia de prueba exitosa por USD 5,74](capturas/chas/validacion-una-orden-2026-11-17/03-comprobante-app.png)
+   ![Transferencia de prueba exitosa por USD 5,74](../capturas/chas/validacion-una-orden-2026-11-17/03-comprobante-app.png)
 
 4. Confirmación del mismo pago en el checkout.
 
-   ![Pago confirmado en la web por USD 5,74](capturas/chas/validacion-una-orden-2026-11-17/04-pago-confirmado.jpg)
+   ![Pago confirmado en la web por USD 5,74](../capturas/chas/validacion-una-orden-2026-11-17/04-pago-confirmado.jpg)
 
 5. Premium mensual activo en Suscripciones.
 
-   ![Premium mensual activo hasta el 17 de marzo de 2027](capturas/chas/validacion-una-orden-2026-11-17/05-suscripcion-activa.jpg)
+   ![Premium mensual activo hasta el 17 de marzo de 2027](../capturas/chas/validacion-una-orden-2026-11-17/05-suscripcion-activa.jpg)
 
 Esta prueba no demuestra la entrega del webhook.
 

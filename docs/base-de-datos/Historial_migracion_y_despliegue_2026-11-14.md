@@ -77,6 +77,6 @@ docker exec postgres-container pg_dump -U admin -d mi_app_db \
 
 - [Actualización de PostgreSQL de pruebas](actualizacion-bd-2026-11-13/Documentacion_actualizacion_BD_remota_2026-11-13.pdf)
 - [Estado y prueba de SMTP2GO](actualizacion-bd-2026-11-13/Estado_y_prueba_SMTP2GO.md)
-- [Cierre de QA de registro y evidencias](Cierre_QA_registro_2026-11-14.md)
+- [Cierre de QA de registro y evidencias](../qa/Cierre_QA_registro_2026-11-14.md)
 - [Guía de publicación del backend y la base](../../frontend/docs/Guia_publicacion_backend_base_datos_2026-11-14.pdf)
-- [Configuración de GitLab CI](../gitlab-ci/common.yml)
+- [Configuración de GitLab CI](../../gitlab-ci/common.yml)
