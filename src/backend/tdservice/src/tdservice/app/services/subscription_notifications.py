@@ -15,13 +15,6 @@ from tdservice.app.utils.mensajes_fcm import NotificationTypeEnum, parse_message
 
 logger = logging.getLogger(__name__)
 
-_RENEWAL_EVENT_BY_THRESHOLD = {
-    10: "renewal_10_days",
-    5: "renewal_5_days",
-    1: "renewal_1_day",
-}
-
-
 def schema_supports_full_notifications(db: Session) -> bool:
     """Comprueba si la BD contiene outbox y columnas completas de notificaciones.
 
@@ -230,13 +223,11 @@ def queue_subscription_reminder_channels(
     usuario_id: int,
     local_id: int,
     local_nombre: str | None,
-    expiration: datetime,
-    days: int,
     threshold: int,
     message: str,
     created_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Crea la notificación enriquecida y encola el correo de renovación si aplica."""
+    """Crea la notificación interna y devuelve su payload push."""
     local_label = local_nombre or str(local_id)
     notif = Notificacion(
         usuario_id=usuario_id,
@@ -258,37 +249,6 @@ def queue_subscription_reminder_channels(
     )
     db.add(notif)
     db.flush()
-
-    event = _RENEWAL_EVENT_BY_THRESHOLD.get(threshold)
-    if event is not None:
-        sub = db.execute(
-            select(SuscripcionNegocio).where(SuscripcionNegocio.id == subscription_id).execution_options(populate_existing=True)
-        ).scalar_one_or_none()
-        usuario = db.get(Usuario, usuario_id)
-        if sub is not None and usuario is not None and usuario.email and usuario.email.strip():
-            plan = db.get(Plan, sub.plan_id)
-            proveedor = db.get(Proveedor, sub.proveedor_id)
-            plan_nombre = plan.nombre if plan is not None else f"Plan {sub.plan_id}"
-            business_label = (
-                (proveedor.nombre_comercial or proveedor.razon_social or f"Proveedor {proveedor.id}")
-                if proveedor is not None
-                else local_label
-            )
-            unit = "día" if days == 1 else "días"
-            enqueue_business_email(
-                db,
-                usuario.id,
-                usuario.email.strip(),
-                event,
-                subscription_id=subscription_id,
-                details=(
-                    ("Negocio", business_label),
-                    ("Local", local_label),
-                    ("Plan", plan_nombre),
-                    ("Tiempo restante", f"{days} {unit}"),
-                    ("Vence", _format_date(expiration)),
-                ),
-            )
 
     return _build_in_app_and_push_payload(
         db,

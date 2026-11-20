@@ -20,7 +20,7 @@ def subscription_warning(expiration, is_free: bool, now=None):
 
 
 def process_subscription_reminders(db, now=None):
-    """Genera avisos in-app, correos durables (10/5/1d) y payloads push sin duplicar por umbral."""
+    """Genera avisos in-app y payloads push sin duplicar por umbral."""
     now = now or datetime.now()
     from tdservice.app.services.subscription_notifications import (
         queue_subscription_reminder_channels,
@@ -43,7 +43,7 @@ def process_subscription_reminders(db, now=None):
     count = 0
     push_payloads = []
     for row in rows:
-        days, threshold, message = subscription_warning(row['fecha_vencimiento'], row['tipo']=='FREEMIUM', now)
+        _, threshold, message = subscription_warning(row['fecha_vencimiento'], row['tipo']=='FREEMIUM', now)
         if threshold is None:
             continue
         claim = db.execute(text("""
@@ -62,8 +62,6 @@ def process_subscription_reminders(db, now=None):
                     usuario_id=row['usuario_id'],
                     local_id=row['local_id'],
                     local_nombre=row['nombre_local'],
-                    expiration=row['fecha_vencimiento'],
-                    days=days,
                     threshold=threshold,
                     message=message,
                     created_at=now,
@@ -79,6 +77,6 @@ def process_subscription_reminders(db, now=None):
 
 
 def create_subscription_reminders(db, now=None):
-    """Guarda avisos in-app y encola correos de renovación; devuelve la cantidad creada."""
+    """Guarda avisos in-app y devuelve la cantidad creada."""
     count, _ = process_subscription_reminders(db, now)
     return count

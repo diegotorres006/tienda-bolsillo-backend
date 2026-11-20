@@ -18,17 +18,12 @@ _SOLICITUD_EXPECTED = {
     'approved': 'APROBADO',
     'update_approved': 'APROBADO',
 }
-_RENEWAL_THRESHOLDS = {
-    'renewal_10_days': 10,
-    'renewal_5_days': 5,
-    'renewal_1_day': 1,
-}
 _PAYMENT_EVENTS = {'payment_confirmed', 'payment_pending'}
 
 
 def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str,
                            request_id: int | None = None, *, revision: str = 'initial', details=(),
-                           payment_id: int | None = None, subscription_id: int | None = None):
+                           payment_id: int | None = None):
     from tdservice.app.services.business_registration_email import _MESSAGES
     if event not in _MESSAGES:
         raise ValueError('Evento de correo desconocido')
@@ -36,7 +31,7 @@ def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str
     from tdservice.app.models.Usuario import Usuario
     from tdservice.app.models.SolicitudActualizacion import SolicitudActualizacionIdentidad
     from tdservice.app.models.Suscripcion import HistorialPago, SuscripcionNegocio
-    enabled = {'account_created', *_SOLICITUD_EXPECTED, *_PAYMENT_EVENTS, *_RENEWAL_THRESHOLDS}
+    enabled = {'account_created', *_SOLICITUD_EXPECTED, *_PAYMENT_EVENTS}
     if event not in enabled:
         raise ValueError('Este evento todavía no tiene reglas de envío habilitadas')
     db.flush()
@@ -72,33 +67,6 @@ def enqueue_business_email(db: Session, user_id: int, recipient: str, event: str
         if event == 'payment_pending' and payment.estado_pago not in ('PENDING', 'PENDIENTE_REVISION'):
             raise ValueError('El pago no está en revisión pendiente')
         scope = f'payment:{payment_id}'
-    elif event in _RENEWAL_THRESHOLDS:
-        if request_id is not None or subscription_id is None:
-            raise ValueError('La suscripción no corresponde al aviso')
-        threshold = _RENEWAL_THRESHOLDS[event]
-        sub = db.execute(
-            select(SuscripcionNegocio).where(SuscripcionNegocio.id == subscription_id).execution_options(populate_existing=True)
-        ).scalar_one_or_none()
-        if (
-            sub is None
-            or sub.proveedor is None
-            or sub.proveedor.usuario_id != user_id
-            or sub.local is None
-            or sub.local.estado.value != 'ACTIVO'
-            or sub.estado.value not in ('ACTIVA', 'PERIODO_GRACIA', 'PENDIENTE_PAGO')
-            or sub.fecha_vencimiento is None
-        ):
-            raise ValueError('La suscripción no corresponde al aviso de renovación')
-        claimed = db.execute(
-            text(
-                'SELECT 1 FROM avisos_suscripcion '
-                'WHERE suscripcion_id = :sid AND fecha_vencimiento = :exp AND umbral = :umbral'
-            ),
-            {'sid': subscription_id, 'exp': sub.fecha_vencimiento, 'umbral': threshold},
-        ).first()
-        if claimed is None:
-            raise ValueError('El aviso de renovación no está confirmado para este vencimiento')
-        scope = f'sub:{subscription_id}:exp:{sub.fecha_vencimiento.isoformat()}:umbral:{threshold}'
     else:
         request=db.get(SolicitudActualizacionIdentidad,request_id) if request_id is not None else None
         if request is None or request.proveedor is None or request.proveedor.usuario_id!=user_id:
@@ -153,11 +121,15 @@ def dispatch_business_emails(limit=20):
             notice.status = 'sending'
             _attempt(notice, 'started')
             db.commit()
-            if notice.revision == 'subscription-reminder':
-                from tdservice.app.services.subscription_email_reminders import validate_subscription_reminder
-                if not validate_subscription_reminder(db, notice):
+            if notice.revision == 'subscription-reminder' or notice.event.startswith(('trial_', 'renewal_')):
+                if notice.revision != 'subscription-reminder':
+                    obsolete_reason = 'legacy_subscription_reminder'
+                else:
+                    from tdservice.app.services.subscription_email_reminders import validate_subscription_reminder
+                    obsolete_reason = None if validate_subscription_reminder(db, notice) else 'subscription_or_deadline_changed'
+                if obsolete_reason:
                     notice.status = 'failed'
-                    _attempt(notice, 'obsolete', reason='subscription_or_deadline_changed')
+                    _attempt(notice, 'obsolete', reason=obsolete_reason)
                     db.commit()
                     continue
             sender = EmailService()

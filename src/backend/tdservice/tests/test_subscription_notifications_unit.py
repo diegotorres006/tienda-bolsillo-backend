@@ -281,8 +281,8 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
                 enqueue_business_email(db, 20, "otro@example.invalid", "payment_confirmed", payment_id=501)
             with self.assertRaises(ValueError):
                 enqueue_business_email(db, 10, "dueno@example.invalid", "payment_pending", payment_id=501)
-            with self.assertRaises(ValueError):
-                enqueue_business_email(db, 10, "dueno@example.invalid", "renewal_10_days", subscription_id=1000)
+            with self.assertRaisesRegex(ValueError, "todav.a no tiene reglas de env.o habilitadas"):
+                enqueue_business_email(db, 10, "dueno@example.invalid", "renewal_10_days")
             with self.assertRaises(ValueError):
                 enqueue_business_email(db, 10, "dueno@example.invalid", "payment_confirmed", 99)
 
@@ -314,7 +314,7 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
             self.assertEqual(notifs[0]["target_route"], "/subscription")
             self.assertIn("Matriz Centro", notifs[0]["body"])
 
-    def test_renewal_reminders_enqueue_10_5_1_emails_and_skip_3_2_0_duplicates(self):
+    def test_in_app_reminders_use_existing_thresholds_without_enqueuing_email(self):
         with Session(self.engine) as db, db.begin():
             count, payloads = process_subscription_reminders(db, NOW)
             self.assertEqual(count, 1)
@@ -322,18 +322,79 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
             self.assertEqual(create_subscription_reminders(db, NOW), 0)
             self.assertEqual(create_subscription_reminders(db, NOW + timedelta(days=5)), 1)
             self.assertEqual(create_subscription_reminders(db, NOW + timedelta(days=7)), 1)
-            # day 8 not in (10,7,3,1)
             self.assertEqual(create_subscription_reminders(db, NOW + timedelta(days=9)), 1)
             self.assertEqual(create_subscription_reminders(db, NOW + timedelta(days=10)), 1)
 
             events = db.execute(
                 text("SELECT event FROM business_email_outbox ORDER BY id")
             ).scalars().all()
-            self.assertEqual(events, ["renewal_10_days", "renewal_1_day"])
+            self.assertEqual(events, [])
             notif_count = db.execute(
                 text("SELECT COUNT(*) FROM notificaciones WHERE usuario_id = 10")
             ).scalar_one()
             self.assertGreaterEqual(notif_count, 4)
+
+    def _run_reminder_worker(self, now=NOW):
+        from tdservice.app.jobs import subscription_reminders_job as worker
+
+        with patch.object(worker, "SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch.object(worker, "process_subscription_reminders", side_effect=lambda db: process_subscription_reminders(db, now)), \
+             patch("tdservice.app.services.subscription_email_reminders.business_now", return_value=now), \
+             patch.object(worker, "dispatch_post_commit_push") as push:
+            worker._process_reminders()
+        return push.call_args.args[0]
+
+    def test_worker_emails_trial_and_paid_once_without_losing_in_app_or_push(self):
+        with self.engine.begin() as db:
+            db.execute(text("UPDATE suscripciones SET fecha_vencimiento=:expires WHERE id=2000"),
+                       {"expires": NOW + timedelta(days=10)})
+        push = self._run_reminder_worker()
+        self.assertEqual([(p["usuario_id"], p["notif_type"]) for p in push], [
+            (10, "SUBSCRIPTION_EXPIRATION_REMINDER"), (20, "SUBSCRIPTION_EXPIRATION_REMINDER"),
+        ])
+        self.assertEqual(self._run_reminder_worker(), [])
+
+        with patch("tdservice.app.services.business_email_outbox.SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch("tdservice.app.services.subscription_email_reminders.business_now", return_value=NOW), \
+             patch("tdservice.app.services.email_service.EmailService.send_plain_email", return_value=True) as sender:
+            dispatch_business_emails()
+        with self.engine.connect() as db:
+            self.assertEqual(db.execute(text("SELECT event, local_id, status FROM business_email_outbox ORDER BY id")).all(), [
+                ("trial_10_days", 100, "sent"), ("renewal_10_days", 200, "sent"),
+            ])
+            self.assertEqual(db.execute(text("SELECT usuario_id, type FROM notificaciones ORDER BY id")).all(), [
+                (10, "SUBSCRIPTION_EXPIRATION_REMINDER"), (20, "SUBSCRIPTION_EXPIRATION_REMINDER"),
+            ])
+        self.assertEqual(sender.call_count, 2)
+
+    def test_worker_keeps_day_nine_push_but_does_not_queue_a_late_email(self):
+        push = self._run_reminder_worker(NOW + timedelta(days=1))
+        self.assertEqual([(p["usuario_id"], p["notif_type"]) for p in push], [(10, "SUBSCRIPTION_EXPIRATION_REMINDER")])
+        with self.engine.connect() as db:
+            self.assertEqual(db.execute(text("SELECT event FROM business_email_outbox")).all(), [])
+            self.assertEqual(db.execute(text("SELECT usuario_id, type FROM notificaciones")).all(), [
+                (10, "SUBSCRIPTION_EXPIRATION_REMINDER"),
+            ])
+
+    def test_dispatch_discards_cancelled_and_legacy_reminders_without_losing_history(self):
+        self._run_reminder_worker()
+        with self.engine.begin() as db:
+            db.execute(text("UPDATE suscripciones SET estado='CANCELADA' WHERE id=1000"))
+            db.execute(text("""
+                INSERT INTO business_email_outbox(event_key, usuario_id, recipient, event, revision, attempts)
+                VALUES (:key, 10, 'dueno@example.invalid', 'renewal_5_days', 'initial', :attempts)
+            """), {"key": "a" * 64, "attempts": json.dumps([{"outcome": "safe_retry"}])})
+        with patch("tdservice.app.services.business_email_outbox.SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch("tdservice.app.services.subscription_email_reminders.business_now", return_value=NOW), \
+             patch("tdservice.app.services.email_service.EmailService.send_plain_email", return_value=True) as sender:
+            dispatch_business_emails()
+        self.assertEqual(sender.call_count, 0)
+        with self.engine.connect() as db:
+            rows = db.execute(text("SELECT event, status, attempts FROM business_email_outbox ORDER BY id")).all()
+        self.assertEqual([(event, status, [a["outcome"] for a in json.loads(attempts)]) for event, status, attempts in rows], [
+            ("trial_10_days", "failed", ["started", "obsolete"]),
+            ("renewal_5_days", "failed", ["safe_retry", "started", "obsolete"]),
+        ])
 
     def test_status_notification_and_post_commit_push_handle_rejections_and_safe_dispatch(self):
         with Session(self.engine) as db:
@@ -363,8 +424,7 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
         with Session(self.engine) as db:
             queue_payment_confirmed_notification(db, 501)
             db.commit()
-        with Session(self.engine) as db, db.begin():
-            create_subscription_reminders(db, NOW)
+        self._run_reminder_worker()
 
         sent_payloads = []
 
@@ -374,6 +434,7 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
 
         with patch("tdservice.app.services.business_email_outbox.SessionLocal", side_effect=lambda: Session(self.engine)), \
              patch.object(core_db, "SessionLocal", side_effect=lambda: Session(self.engine)), \
+             patch("tdservice.app.services.subscription_email_reminders.business_now", return_value=NOW), \
              patch.object(email_config, "smtp_email_api_key", "api-" + "a" * 32), \
              patch.object(email_config, "smtp_email_from", "no-responder@tiendabolsillo.com"), \
              patch.object(email_config, "smtp_email_from_name", "Tienda Bolsillo"), \

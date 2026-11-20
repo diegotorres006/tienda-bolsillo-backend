@@ -19,6 +19,12 @@ Se reutiliza `subscription_reminders_worker`: primera revisión a los 12 segundo
 - Se reutiliza la política existente: reintento automático solo cuando es seguro que el proveedor no aceptó el mensaje; resultado incierto requiere comprobación antes de un reenvío manual. No se promete entrega exactamente una vez si el proveedor no ofrece idempotencia.
 - Si el servicio estuvo apagado todo el día de un umbral, no se envía al día siguiente un mensaje atrasado ni se acumulan varios avisos. Se retoman los siguientes umbrales exactos.
 
+### Corrección de integración del issue 29
+
+El worker conserva los avisos internos y push, y solo el generador de fechas calendario encola correos de vencimiento. Las filas de correo heredadas sin metadatos verificables se marcan `failed` con un intento `obsolete` si llegan a despacho. No se envían, no se borran y no se modifica el historial previo.
+
+Aplicar también la migración **126_subscription_reminder_threshold_7.sql** antes de habilitar el worker. La restricción histórica de PostgreSQL rechazaba un aviso interno de 7 días y revertía todo el ciclo. La migración acepta el valor nuevo y conserva los avisos históricos y sus umbrales.
+
 ## Persistencia y entorno
 
 La migración **122_subscription_email_reminders.sql** añade cinco columnas y un índice único a `business_email_outbox`; no crea otra tabla ni modifica las fechas de las suscripciones. Se aplicó dos veces en la copia local descartable para comprobar idempotencia y una vez en la base de pruebas habitual de la VPN. Se verificó que la cantidad de suscripciones y el rango de vencimientos se conservaron.

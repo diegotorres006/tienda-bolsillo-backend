@@ -84,7 +84,12 @@ class SubscriptionNotificationsPostgresTests(unittest.TestCase):
             db.commit()
 
     def _checkout_and_verify_deuna(self, local_id: int):
-        class FakeDeuna:
+        from tdservice.app.services.deuna_service import DeunaService
+
+        class FakeDeuna(DeunaService):
+            def __init__(self):
+                pass
+
             async def request_payment(self, **kwargs):
                 return {"deeplink": "https://pagos.deunaapp.com/pay/test"}
 
@@ -294,45 +299,58 @@ class SubscriptionNotificationsPostgresTests(unittest.TestCase):
     def test_reminders_create_outbox_emails_and_resolve_to_suscripciones_per_local(self):
         from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
         from tdservice.app.models.Notificacion import Notificacion
+        from tdservice.app.models import Proveedor
         from tdservice.app.models.Suscripcion import SuscripcionNegocio
+        from tdservice.app.models.enums import EstadoProveedorEnum
         from tdservice.app.services.email_notice_links import notice_reference
+        from tdservice.app.services.subscription_email_reminders import create_subscription_email_reminders
         from tdservice.app.utils.launch_bonus import record_local_activation
         from tdservice.app.utils.subscription_alerts import create_subscription_reminders
 
         now = datetime.now()
         with self.Session() as db:
+            db.get(Proveedor, self.pid).estado = EstadoProveedorEnum.ACTIVO
             record_local_activation(db, self.local_matriz, self.pid, now=now)
             record_local_activation(db, self.local_sucursal, self.pid, now=now)
             db.flush()
-            for local_id, days in ((self.local_matriz, 10), (self.local_sucursal, 5)):
+            for local_id, days in ((self.local_matriz, 10), (self.local_sucursal, 7)):
                 sub = db.query(SuscripcionNegocio).filter_by(local_id=local_id).one()
                 sub.fecha_vencimiento = now + timedelta(days=days)
             db.commit()
 
         with self.Session() as db:
-            created = create_subscription_reminders(db, now=now)
+            self.assertEqual(create_subscription_reminders(db, now=now), 2)
+            self.assertEqual(create_subscription_email_reminders(db, now=now), 2)
             db.commit()
-            self.assertEqual(created, 2)
-            # Reintento inmediato no duplica.
             self.assertEqual(create_subscription_reminders(db, now=now), 0)
+            self.assertEqual(create_subscription_email_reminders(db, now=now), 0)
 
             emails = db.query(BusinessEmailOutbox).filter_by(usuario_id=self.uid[1]).order_by(BusinessEmailOutbox.id).all()
-            self.assertEqual(sorted(e.event for e in emails), ["renewal_10_days", "renewal_5_days"])
+            self.assertEqual({(e.event, e.local_id) for e in emails}, {
+                ("trial_10_days", self.local_matriz), ("trial_7_days", self.local_sucursal),
+            })
+            self.assertEqual(len(emails), 2)
             notifs = db.query(Notificacion).filter_by(usuario_id=self.uid[1], type="SUBSCRIPTION_EXPIRATION_REMINDER").all()
             self.assertEqual(len(notifs), 2)
-            renewal_10_row = next(e for e in emails if e.event == "renewal_10_days")
-            token = notice_reference(renewal_10_row)
+            trial_10_row = next(e for e in emails if e.event == "trial_10_days")
+            token = notice_reference(trial_10_row)
 
         res = self.client.post("/api/email-notices/resolve", headers=self.headers[1], json={"reference": token})
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertEqual(res.json(), {"section": "suscripciones", "solicitud_id": None, "event": "renewal_10_days"})
+        self.assertEqual(res.json(), {
+            "section": "suscripciones", "solicitud_id": None, "event": "trial_10_days", "local_id": self.local_matriz,
+        })
 
     def test_verify_rollback_leaves_no_orphan_email_or_notification(self):
         from tdservice.app.models.BusinessEmailOutbox import BusinessEmailOutbox
         from tdservice.app.models.Notificacion import Notificacion
         from tdservice.app.models.Suscripcion import HistorialPago
+        from tdservice.app.services.deuna_service import DeunaService
 
-        class FakeDeuna:
+        class FakeDeuna(DeunaService):
+            def __init__(self):
+                pass
+
             async def request_payment(self, **kwargs):
                 return {"deeplink": "https://pagos.deunaapp.com/pay/rollback"}
 
