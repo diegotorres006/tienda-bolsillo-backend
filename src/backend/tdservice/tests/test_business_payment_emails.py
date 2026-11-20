@@ -30,7 +30,7 @@ class BusinessPaymentEmailTests(unittest.TestCase):
             "payment_pending": ("revisará", "#suscripciones"),
             "renewal_10_days": ("10 días", "#suscripciones"),
             "renewal_5_days": ("5 días", "#suscripciones"),
-            "renewal_1_day": ("1 día", "#suscripciones"),
+            "renewal_1_day": ("24 horas", "#suscripciones"),
             "delivery_confirmed": ("confirmación de recepción", "#web/descargar-app"),
         }
         with patch.object(mail.EmailService, "send_plain_email", return_value=True) as send:
@@ -41,6 +41,35 @@ class BusinessPaymentEmailTests(unittest.TestCase):
                     self.assertIn(text, message["text_body"])
                     self.assertIn(destination, message["text_body"])
                     self.assertNotIn("Apple Store", message["text_body"])
+
+    def test_original_renewal_messages_stay_unchanged(self):
+        expected = {
+            "renewal_10_days": (
+                "Aviso preventivo de renovación de tu plan",
+                "Tu plan de Mi Negocio vence en 10 días. Consulta la fecha y las opciones "
+                "disponibles para renovarlo antes del vencimiento y continuar ofertando.",
+            ),
+            "renewal_5_days": (
+                "Aviso urgente de renovación de tu plan",
+                "Tu plan de Mi Negocio vence en 5 días. Revisa las opciones de renovación. "
+                "Cuando venza, necesitarás renovar el plan para seguir ofertando.",
+            ),
+            "renewal_1_day": (
+                "Aviso final de renovación de tu plan",
+                "Tu plan de Mi Negocio vence en 24 horas. Al vencer podrás recibir solicitudes, "
+                "pero necesitarás renovar el plan para ofertar. La participación se habilitará "
+                "cuando se confirme el pago de la renovación.",
+            ),
+        }
+        with patch.object(mail.EmailService, "send_plain_email", return_value=True) as send:
+            for event, (subject, body) in expected.items():
+                with self.subTest(event=event):
+                    self.assertTrue(mail.send_business_registration_email("comercio@example.com", event))
+                    message = send.call_args.kwargs
+                    self.assertEqual(message["subject"], f"tienda bolsillo | {subject}")
+                    self.assertIn(body, message["text_body"])
+                    self.assertIn("Revisar y renovar plan", message["text_body"])
+                    self.assertIn("#suscripciones", message["text_body"])
 
     def test_smtp_rejection_or_failure_is_reported(self):
         with patch.object(mail.EmailService, "send_plain_email", return_value=False):

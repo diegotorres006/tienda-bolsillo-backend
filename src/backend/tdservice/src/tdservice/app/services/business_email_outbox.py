@@ -99,6 +99,10 @@ def _attempt(notice, outcome, *, actor=None, reason=None):
     }]
     notice.updated_at = datetime.now(UTC)
 
+def _is_legacy_subscription_reminder(notice: Notice) -> bool:
+    return notice.revision != 'subscription-reminder' and notice.event.startswith(('trial_', 'renewal_'))
+
+
 def dispatch_business_emails(limit=20):
     from tdservice.app.services.business_registration_email import send_business_registration_email
     from tdservice.app.services.email_service import EmailService, DurableEmailError
@@ -121,17 +125,18 @@ def dispatch_business_emails(limit=20):
             notice.status = 'sending'
             _attempt(notice, 'started')
             db.commit()
-            if notice.revision == 'subscription-reminder' or notice.event.startswith(('trial_', 'renewal_')):
-                if notice.revision != 'subscription-reminder':
-                    obsolete_reason = 'legacy_subscription_reminder'
-                else:
-                    from tdservice.app.services.subscription_email_reminders import validate_subscription_reminder
-                    obsolete_reason = None if validate_subscription_reminder(db, notice) else 'subscription_or_deadline_changed'
-                if obsolete_reason:
-                    notice.status = 'failed'
-                    _attempt(notice, 'obsolete', reason=obsolete_reason)
-                    db.commit()
-                    continue
+            obsolete_reason = None
+            if _is_legacy_subscription_reminder(notice):
+                obsolete_reason = 'legacy_subscription_reminder'
+            elif notice.revision == 'subscription-reminder':
+                from tdservice.app.services.subscription_email_reminders import validate_subscription_reminder
+                if not validate_subscription_reminder(db, notice):
+                    obsolete_reason = 'subscription_or_deadline_changed'
+            if obsolete_reason:
+                notice.status = 'failed'
+                _attempt(notice, 'obsolete', reason=obsolete_reason)
+                db.commit()
+                continue
             sender = EmailService()
             sender.durable_delivery = True
             try:
@@ -158,6 +163,8 @@ def retry_business_email(db, notice_id, actor_id, *, reason, confirmed_not_deliv
     notice = db.scalar(select(Notice).where(Notice.id == notice_id).with_for_update())
     if notice is None:
         raise HTTPException(404, 'Aviso no encontrado')
+    if _is_legacy_subscription_reminder(notice):
+        raise HTTPException(409, 'Este recordatorio no admite reenvío porque no se puede verificar su vencimiento.')
     if notice.status == 'uncertain' and not confirmed_not_delivered:
         raise HTTPException(409, 'Confirma primero en SMTP2GO que el correo no fue aceptado.')
     if notice.status not in ('failed','uncertain'):

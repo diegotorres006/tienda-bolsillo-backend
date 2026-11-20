@@ -25,6 +25,7 @@ from tdservice.app.models.Notificacion import TipoNotificacion
 from tdservice.app.services.business_email_outbox import (
     dispatch_business_emails,
     enqueue_business_email,
+    retry_business_email,
 )
 from tdservice.app.services.subscription_notifications import (
     dispatch_post_commit_push,
@@ -395,6 +396,23 @@ class SubscriptionNotificationsUnitTests(unittest.TestCase):
             ("trial_10_days", "failed", ["started", "obsolete"]),
             ("renewal_5_days", "failed", ["safe_retry", "started", "obsolete"]),
         ])
+
+    def test_manual_retry_rejects_legacy_reminder_without_mutation(self):
+        from fastapi import HTTPException
+
+        with self.engine.begin() as db:
+            notice_id = db.execute(text("""
+                INSERT INTO business_email_outbox(event_key, usuario_id, recipient, event, revision, status, attempts)
+                VALUES (:key, 10, 'dueno@example.invalid', 'renewal_5_days', 'initial', 'failed', :attempts)
+                RETURNING id
+            """), {"key": "b" * 64, "attempts": json.dumps([{"outcome": "obsolete"}])}).scalar_one()
+        snapshot = text("SELECT status, attempts, next_attempt_at, updated_at FROM business_email_outbox WHERE id=:id")
+        with Session(self.engine) as db:
+            before = db.execute(snapshot, {"id": notice_id}).one()
+            with self.assertRaises(HTTPException) as caught:
+                retry_business_email(db, notice_id, 10, reason="Verificación administrativa")
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertEqual(db.execute(snapshot, {"id": notice_id}).one(), before)
 
     def test_status_notification_and_post_commit_push_handle_rejections_and_safe_dispatch(self):
         with Session(self.engine) as db:

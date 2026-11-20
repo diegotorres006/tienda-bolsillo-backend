@@ -102,12 +102,14 @@ _MESSAGES: dict[BusinessEmailEvent, tuple[str, str, str, str]] = {
     ),
 }
 
-# Scheduled reminders use calendar days, so one day does not imply exactly 24 hours.
+# Las plantillas explícitas conservan el texto original; el calendario se decide al encolar.
 for _period in ('trial', 'renewal'):
     for _days in (10, 7, 3, 1):
         _unit = 'día' if _days==1 else 'días'
         _label = 'período de prueba' if _period=='trial' else 'plan de Mi Negocio'
         _event = f"{_period}_{_days}_{'day' if _days==1 else 'days'}"
+        if _event in _MESSAGES:
+            continue
         _MESSAGES[_event] = (
             f"Tu {_label} vence en {_days} {_unit}",
             f"Tu {_label} vence en {_days} {_unit}, según la fecha indicada abajo. "
