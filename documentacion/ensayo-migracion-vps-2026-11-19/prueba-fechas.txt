@@ -1,0 +1,6 @@
+test_repeat_preserves_timestamps_and_new_active_codes_in_both_timezones (__main__.PasswordResetMigrationTests.test_repeat_preserves_timestamps_and_new_active_codes_in_both_timezones) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.057s
+
+OK

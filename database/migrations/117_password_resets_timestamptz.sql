@@ -1,23 +1,38 @@
--- ============================================================
--- MIGRACIÓN 117 - Unificar password_resets a TIMESTAMPTZ (DEF-01)
--- ============================================================
--- password_resets almacenaba TIMESTAMP WITHOUT TIME ZONE mientras
--- get_token_expiration() generaba datetime.now(UTC) y is_expired()
--- comparaba contra datetime.now() en America/Guayaquil (UTC-5),
--- provocando expiración inmediata (400 "El codigo ha expirado").
-
+-- MIGRACION 117 - Unificar password_resets a TIMESTAMPTZ.
+-- Las fechas heredadas se interpretan una sola vez como America/Guayaquil.
 BEGIN;
 
--- Invalidar códigos activos generados con el formato anterior incoherente.
-UPDATE password_resets
-SET estado = 'INACTIVO', updated_at = NOW()
-WHERE estado = 'ACTIVO' AND used_at IS NULL;
+DO $$
+DECLARE
+    legacy_column TEXT;
+BEGIN
+    -- Invalidar codigos antiguos solo cuando todavia hay fechas sin zona.
+    -- Una segunda ejecucion no debe invalidar codigos nuevos ni mover fechas.
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'password_resets'
+          AND column_name IN ('expires_at', 'used_at', 'created_at', 'updated_at')
+          AND data_type = 'timestamp without time zone'
+    ) THEN
+        FOR legacy_column IN
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = 'password_resets'
+              AND column_name IN ('expires_at', 'used_at', 'created_at', 'updated_at')
+              AND data_type = 'timestamp without time zone'
+        LOOP
+            EXECUTE format(
+                'ALTER TABLE password_resets ALTER COLUMN %I TYPE TIMESTAMPTZ USING (%I AT TIME ZONE ''America/Guayaquil'')',
+                legacy_column, legacy_column
+            );
+        END LOOP;
 
-ALTER TABLE password_resets
-    ALTER COLUMN expires_at TYPE TIMESTAMPTZ USING (expires_at AT TIME ZONE 'America/Guayaquil'),
-    ALTER COLUMN used_at TYPE TIMESTAMPTZ USING (used_at AT TIME ZONE 'America/Guayaquil'),
-    ALTER COLUMN created_at TYPE TIMESTAMPTZ USING (created_at AT TIME ZONE 'America/Guayaquil'),
-    ALTER COLUMN updated_at TYPE TIMESTAMPTZ USING (updated_at AT TIME ZONE 'America/Guayaquil');
+        UPDATE password_resets
+        SET estado = 'INACTIVO', updated_at = NOW()
+        WHERE estado = 'ACTIVO' AND used_at IS NULL;
+    END IF;
+END $$;
 
 ALTER TABLE password_resets
     ALTER COLUMN created_at SET DEFAULT NOW(),
