@@ -48,7 +48,11 @@ uv sync
 source .venv/bin/activate
 ```
 
-### Ejecución
+### Arranque reproducible en 1 comando (desarrolladores web)
+
+Ver [guía completa de backend local](docs/Desarrollo/backend-local-web.md) (`docker-compose.local.yml`, `Levantar-Backend-Local.ps1` o `sh scripts/local-backend.sh`). Expone PostgreSQL 17 migrado y `tdservice` en `http://127.0.0.1:8082` sin requerir `firebase.json` ni VPN.
+
+### Ejecución manual con uv
 
 ```bash
 uv run uvicorn tdservice:app --host 127.0.0.1 --port 8082 --workers 1

@@ -1,0 +1,23 @@
+services:
+  caddy-staging:
+    image: caddy:2.8.4-alpine
+    container_name: tdservice-staging-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      STAGING_API_DOMAIN: ${STAGING_API_DOMAIN:-api-pruebas.tiendabolsillo.com}
+      ACME_EMAIL: ${ACME_EMAIL:-infra@tiendabolsillo.com}
+      STAGING_UPSTREAM: ${STAGING_UPSTREAM:-tdservice:8083}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_staging_data:/data
+      - caddy_staging_config:/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  caddy_staging_data:
+  caddy_staging_config:

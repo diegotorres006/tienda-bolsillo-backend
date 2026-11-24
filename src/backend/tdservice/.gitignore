@@ -44,6 +44,8 @@ ENV/
 src/tdservice/config.json
 src/tdservice/firebase.json
 staging.env
+local.env
+*.env.local
 firebase.json
 # Testing
 .pytest_cache/

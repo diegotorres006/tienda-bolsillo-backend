@@ -1,0 +1,236 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\fi
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+\decimalpoint
+
+\usepackage[margin=1.75cm,top=1.9cm,bottom=1.8cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\definecolor{PrimaryNavy}{HTML}{1B365D}
+\definecolor{AccentBlue}{HTML}{2B6CB0}
+\definecolor{SoftBg}{HTML}{F4F7FA}
+\definecolor{StatusGreen}{HTML}{166534}
+\definecolor{StatusAmber}{HTML}{92400E}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=PrimaryNavy,
+  urlcolor=AccentBlue,
+  pdftitle={Informe de Implementacion Corto Plazo (3.7-3.10) y Resumen de Avances - Tienda Bolsillo},
+  pdfauthor={Juan Diego Torres}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{gray} Tienda Bolsillo --- Informe Técnico de Pasantes (\texttt{rama-pasantes})}
+\fancyhead[R]{\small\color{gray} 23 de noviembre de 2026}
+\fancyfoot[C]{\small\color{gray} Página \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\Large\bfseries\color{PrimaryNavy}}{\thesection.}{0.5em}{}[\titlerule]
+\titleformat{\subsection}{\large\bfseries\color{AccentBlue}}{\thesubsection}{0.5em}{}
+
+\setlength{\parskip}{0.30em}
+\setlength{\parindent}{0pt}
+\sloppy
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+% Encabezado principal estilo Overleaf
+\begin{center}
+  {\LARGE\bfseries\color{PrimaryNavy} Informe de Implementación: Corto Plazo (3.7--3.10)\\[0.2em] y Resumen Integral de Avances}\\[0.6em]
+  {\large Proyecto \textbf{Tienda Bolsillo} --- Repositorios Frontend y Backend}
+\end{center}
+
+\vspace{0.3em}
+\begin{center}
+\fboxsep=8pt
+\colorbox{SoftBg}{%
+  \begin{minipage}{0.96\linewidth}
+    \small
+    \begin{tabularx}{\linewidth}{@{}L{3.5cm}Y@{}}
+      \textbf{Responsable:} & Juan Diego Torres (\path{jtorresm14@est.ups.edu.ec}) \\
+      \textbf{Rama de trabajo:} & \texttt{rama-pasantes} (en \texttt{tiendabolsillo-frontend} y \texttt{tienda-bolsillo-backend}) \\
+      \textbf{Fecha del informe:} & 23 de noviembre de 2026 \\
+      \textbf{Alcance:} & Resolución técnica en código de puntos 3.7, 3.8, 3.9 y 3.10 del documento de recomendaciones + inventario cronológico de aportes previos en el proyecto.
+    \end{tabularx}
+  \end{minipage}%
+}
+\end{center}
+\vspace{0.5em}
+
+\section{Resumen Ejecutivo}
+
+El presente informe documenta las implementaciones técnicas realizadas para abordar los cuatro puntos de prioridad \textbf{Corto plazo} asignados en la matriz de recomendaciones (\textbf{3.7, 3.8, 3.9 y 3.10}), además de consolidar el historial completo de avances desarrollados por Juan Diego Torres dentro de la pasantía en ambos repositorios.
+
+La Tabla~\ref{tab:resumen-estado} resume el estado real de cada actividad al cierre de esta entrega, distinguiendo con transparencia lo que ya quedó automatizado y verificado en código frente a las acciones externas que dependen de acceso administrativo a DNS, router/firewall del servidor o cPanel de HostGator.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Estado de cumplimiento de las actividades a corto plazo (3.7--3.10)}
+\label{tab:resumen-estado}
+\begin{tabularx}{\linewidth}{@{}L{0.9cm}L{3.5cm}L{3.2cm}Y@{}}
+\toprule
+\textbf{\#} & \textbf{Actividad} & \textbf{Estado actual} & \textbf{Alcance entregado y brecha externa} \\
+\midrule
+\textbf{3.7} & HTTPS en el API de pruebas & {\color{StatusAmber}\textbf{Listo en repo; pendiente infra}} & Proxy inverso Caddy, Compose TLS, script de despliegue, verificador automático y documentación listos y validados. Falta crear DNS \path{api-pruebas.tiendabolsillo.com} $\rightarrow$ \texttt{186.4.240.226} y reenviar puertos 80/443 en servidor. \\
+\addlinespace[4pt]
+\textbf{3.8} & Ambiente de pruebas web & {\color{StatusAmber}\textbf{Listo en repo; pendiente hosting}} & Build separado (\texttt{build:pruebas}), empaquetador \texttt{.zip} con anti-fugas, \texttt{.htaccess} con \texttt{noindex}, \texttt{robots.txt}, CI \path{ci-pruebas.yml} y verificador web. Falta crear subdominio en HostGator cPanel y habilitar AutoSSL/CORS. \\
+\addlinespace[4pt]
+\textbf{3.9} & Backend local para desarrolladores web & {\color{StatusGreen}\textbf{Completado y probado E2E}} & Stack reproducible en 1 comando (\path{Levantar-Backend-Local.ps1}~\texttt{-Docker} / \path{scripts/local-backend.sh}) con PostgreSQL 17, migraciones, usuarios locales y \texttt{pnpm dev:local} en frontend. Verificado en contenedor real. \\
+\addlinespace[4pt]
+\textbf{3.10} & Versión de Node.js fijada & {\color{StatusGreen}\textbf{Completado y verificado}} & Archivos \texttt{.nvmrc} (\texttt{24.18.0}), \texttt{.npmrc} (\texttt{engine-strict=true}), sección \texttt{engines} en \texttt{package.json} y workflows de CI alineados a \texttt{.nvmrc}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Detalle de Implementación por Punto (3.7--3.10)}
+
+\subsection{Punto 3.7 --- Preparación HTTPS para el API de pruebas}
+Al momento de auditar la red pública, \path{http://186.4.240.226:8083/docs} respondió mediante HTTP plano sin cifrado TLS, mientras que \path{api-pruebas.tiendabolsillo.com} devolvió \texttt{NXDOMAIN} y producción (\path{https://api.tiendabolsillo.com}) operaba detrás de Caddy con certificado Let's Encrypt. Para replicar el esquema seguro en el ambiente de pruebas se implementaron en \texttt{tienda-bolsillo-backend}:
+
+\begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+  \item \path{infra/staging-https/Caddyfile}: configuración de proxy inverso con TLS automático ACME/Let's Encrypt, compresión \texttt{gzip}/\texttt{zstd}, cabeceras de endurecimiento (\texttt{Strict-Transport-Security}, \texttt{X-Content-Type-Options}, \texttt{X-Frame-Options}, \texttt{Referrer-Policy}) y eliminación de la cabecera \texttt{Server}. Validado sin advertencias mediante \texttt{caddy validate -{}-config /etc/caddy/Caddyfile}.
+  \item \path{infra/staging-https/docker-compose.staging-tls.yml}: servicio \texttt{caddy-staging} (\texttt{caddy:2.8.4-alpine}) exponiendo puertos 80 y 443 con mapeo \texttt{host.docker.internal:host-gateway}.
+  \item \path{infra/staging-https/apply-staging-https.sh}: script POSIX (LF) para validar configuración y levantar el servicio Caddy en el servidor de pruebas.
+  \item \path{scripts/verify_staging_https.py}: herramienta CLI en Python que verifica TLS, días de vigencia restantes del certificado, código 200 en \path{/api/health}, presencia de HSTS, redirección HTTP$\rightarrow$HTTPS y cabecera CORS para el origen web de pruebas.
+  \item \path{infra/staging-https/README.md}: guía paso a paso para quien administre el router \texttt{pve} / servidor \texttt{dockersrv} y la zona DNS.
+\end{itemize}
+
+\subsection{Punto 3.8 --- Ambiente de pruebas para la página web}
+La inspección pública comprobó que \path{pruebas.tiendabolsillo.com} y \path{staging.tiendabolsillo.com} no existen aún en DNS (\texttt{NXDOMAIN}). Para dejar automatizada toda la cadena de compilación, aislamiento y verificación previa al despliegue en HostGator, se incorporaron en \texttt{tiendabolsillo-frontend}:
+
+\begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+  \item \path{scripts/load-pruebas-env.cjs}: carga \path{.env.pruebas} para \texttt{pnpm build:pruebas}, manteniendo la sobrescritura controlada por variable de entorno en CI cuando se migre la API de pruebas a HTTPS.
+  \item \path{deploy/hostgator.pruebas.htaccess}: reglas Apache con redirección HTTPS obligatoria, reescritura estática para Next.js exportado y cabeceras \texttt{X-Robots-Tag: noindex, nofollow, noarchive} para evitar indexación en buscadores.
+  \item \path{scripts/package-pruebas.py}: empaqueta \path{out/} en \path{build/hostgator-pruebas/} y \path{build/tiendabolsillo-web-pruebas.zip}, analiza todos los chunks JS generados prohibiendo URLs locales (\path{127.0.0.1:8082}, \path{localhost:8082}) o de producción (\path{https://api.tiendabolsillo.com}), incluye \path{robots.txt} (\texttt{Disallow: /}) y escribe \path{staging-release.json} (\texttt{deployment\_status: "not\_deployed"}) junto con el manifiesto SHA-256.
+  \item \path{.github/workflows/ci-pruebas.yml}: pipeline de integración continua para \texttt{rama-pasantes} y ejecución manual (\texttt{workflow\_dispatch}) que ejecuta \texttt{lint}, \texttt{test}, \texttt{typecheck}, \texttt{build:pruebas}, \path{package-pruebas.py} y publica el artefacto \texttt{tienda-bolsillo-web-pruebas}.
+  \item \path{scripts/verify-staging-web.mjs} y \path{docs/despliegue/ambiente-pruebas-web.md}: script ejecutado con \texttt{pnpm verify:pruebas} para validar rutas estáticas, \path{robots.txt}, manifiesto y cabeceras \texttt{noindex} tras subir el paquete a cPanel.
+\end{itemize}
+
+\subsection{Punto 3.9 --- Backend local reproducible para desarrolladores web}
+Con el objetivo de eliminar la dependencia de la base remota, archivos \texttt{firebase.json} o credenciales productivas al programar el frontend web, se creó un entorno unificado en un solo comando en ambos repositorios:
+
+\begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+  \item \textbf{Plantilla y secretos locales automáticos:} \path{src/backend/tdservice/local.example.env} y \path{scripts/ensure_local_env.py} generan automáticamente \texttt{local.env} (excluido por \texttt{.gitignore}) con claves JWT, cifrado AES-256 y HMAC aleatorias, con \texttt{FIREBASE\_ENABLED=false}, \texttt{BACKGROUND\_WORKERS\_ENABLED=false} y CORS abierto para \path{http://localhost:3000} y \path{http://127.0.0.1:3000}.
+  \item \textbf{Base de datos y arranque contenedorizado:} \path{docker/local-db/init-local-db.sh} y \path{docker-compose.local.yml} inicializan PostgreSQL 17 completo (esquema base, migraciones 034--126+, catálogos con 401 bancos activos, usuario administrador local \path{admin.local@tiendabolsillo.com} y cuentas de prueba proveedor/cliente) y exponen la API exclusivamente en \texttt{127.0.0.1:8082}.
+  \item \textbf{Lanzadores de 1 comando:} \path{Levantar-Backend-Local.ps1} (Windows PowerShell, modo Docker recomendado y modo nativo Uvicorn, con \texttt{-ValidateOnly}, \texttt{-ResetDb} y \texttt{-Stop}) y \path{scripts/local-backend.sh} (Linux/macOS/WSL), documentados en \path{docs/Desarrollo/backend-local-web.md}.
+  \item \textbf{Integración en frontend:} \path{scripts/load-local-env.cjs} y el script \texttt{pnpm dev:local} garantizan que Next.js local en puerto \texttt{3000} apunte a \path{http://127.0.0.1:8082}.
+\end{itemize}
+
+\subsection{Punto 3.10 --- Fijación de versión de Node.js}
+Para prevenir discrepancias entre máquinas de desarrolladores y GitHub Actions se fijó explícitamente la versión de ejecución en \texttt{tiendabolsillo-frontend}:
+\begin{itemize}[leftmargin=1.3em, itemsep=2pt]
+  \item \path{.nvmrc} fijado en \texttt{24.18.0}.
+  \item \path{.npmrc} con \texttt{engine-strict=true}.
+  \item \path{package.json} con bloque \texttt{"engines": \{"node": ">=24.18.0 <25.0.0", "pnpm": ">=12.10.1 <13.0.0"\}}.
+  \item \path{.github/workflows/ci-cd.yml} y \path{.github/workflows/ci-pruebas.yml} actualizados a \texttt{node-version-file: ".nvmrc"}.
+\end{itemize}
+
+\section{Resumen Cronológico de Avances en el Proyecto (Juan Diego Torres)}
+
+A lo largo de la pasantía se han ejecutado entregas funcionales, de seguridad, arquitectura y QA distribuidas en ambos repositorios. La Tabla~\ref{tab:historial-jtorres} recopila los hitos registrados en el historial de Git bajo la autoría de Juan Diego Torres (\path{jtorresm14@est.ups.edu.ec} / \texttt{pasantecinco}).
+
+{\small
+\begin{longtable}{@{}L{1.85cm}L{2.75cm}L{3.35cm}L{7.45cm}@{}}
+\caption{Resumen de entregas y commits históricos en Frontend y Backend} \label{tab:historial-jtorres} \\
+\toprule
+\textbf{Fecha} & \textbf{Repositorio / Ref.} & \textbf{Módulo / Área} & \textbf{Descripción de lo implementado} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Fecha} & \textbf{Repositorio / Ref.} & \textbf{Módulo / Área} & \textbf{Descripción de lo implementado} \\
+\midrule
+\endhead
+2026-10-28 & FE \texttt{6a56edd} & Registro e instituciones bancarias & Corrección de equivalencias geográficas, bancos y validación de razón social contra catálogos reales; 3 archivos y pruebas unitarias (\path{registration-service.test.ts}). \\
+\addlinespace[3pt]
+2026-11-06 & FE \texttt{18a4cad} & Documentación técnica CPanel & Elaboración de 8 diagramas funcionales en Mermaid, PNG, PDF y documento consolidado DOCX (\path{docs/cpanel/diagramas-funcionales/}). \\
+\addlinespace[3pt]
+2026-11-10 & FE \texttt{99b3d1d}, \texttt{a2e1a8b}, \texttt{1aa66e1} & Módulo CRM y revisión de pagos (Issue \#21) & Implementación integral del flujo CRM en CPanel (\path{crm/page.tsx}, \path{crmService.ts}): cola FIFO, regla de bloqueo de campos, selección de planes, aprobación de pagos, permisos RBAC y suite \path{crm-workflow.test.cjs}. \\
+\addlinespace[3pt]
+2026-11-11 & BE \texttt{76239a8} / FE \texttt{c507b73} & Pre-verificación temprana de correo (Opción 1) & Flujo OTP previo a crear usuario (migración \texttt{116}, \path{business_email_auth.py}, servicio de verificación sin filtración de credenciales), botón Regresar en storefront y prueba full-stack E2E. \\
+\addlinespace[3pt]
+2026-11-11 & BE \texttt{7c9c27f} / FE \texttt{c5edd67} & Remediación de auditoría QA (\texttt{DEF-01} a \texttt{DEF-11} + Sec. F) & Migraciones \texttt{110}, \texttt{111}, \texttt{117--119}, cifrado bancario en reposo (\path{encrypt_existing_bank_accounts.py}), API CRM, roles RBAC (\texttt{MARKETING}, \texttt{CONTABILIDAD}), bitácora de auditoría, contacto público y pruebas de remediación. \\
+\addlinespace[3pt]
+2026-11-14 & FE \texttt{d6f5f30} (rama Issue \#19 / PR \#26) & Soporte operativo y trazabilidad QA & Entrega de 75 archivos en \path{docs/qa-registro-2026-11-14/soporte-issue-19/}: datos ficticios \texttt{A1--X6}, 62 evidencias normalizadas, scripts SQL de verificación, matriz CSV de trazabilidad y auditoría cero PII/secretos. \\
+\addlinespace[3pt]
+2026-11-17 & BE \texttt{2be4639}, \texttt{6635013} / FE \texttt{5242f52}, \texttt{7e7fc1c}, \texttt{1956b18} & Notificaciones y avisos de suscripción (Issue \#29) & Despacho de avisos por pago y renovación por \texttt{local\_id}, cola \texttt{business\_email\_outbox}, mensajes FCM, redirección desde correo web y pruebas unitarias/PostgreSQL. \\
+\addlinespace[3pt]
+2026-11-17 & BE \texttt{c38899b} / FE \texttt{5db4536} & API y checkout de tarjetas (Issue \#31) & Migración \texttt{123}, tabla \texttt{pagos\_tarjeta}, servicio PCI-DSS (Luhn, franquicia, sin almacenar PAN completo ni CVV), endpoints \path{/api/pagos/tarjeta/*}, registro contable \texttt{CARD-*} y UI web en pruebas/sandbox. \\
+\addlinespace[3pt]
+2026-11-23 & BE \path{documentacion/estado-api-tarjetas-2026-11-23.md} & Estado de integración de pasarela & Documento aclaratorio de estado sandbox de tarjetas y variables comerciales requeridas para activar pasarela real. \\
+\addlinespace[3pt]
+2026-11-23 & FE + BE (\texttt{rama-pasantes}) & Puntos de corto plazo \textbf{3.7, 3.8, 3.9 y 3.10} & Infraestructura TLS preparada, empaquetado web de pruebas + CI, entorno Docker local en 1 comando y fijación de Node.js (\texttt{.nvmrc} + \texttt{engines}). \\
+\bottomrule
+\end{longtable}
+}
+
+\section{Pruebas y Validaciones Ejecutadas}
+
+Todas las pruebas unitarias, de compilación y de arranque contenedorizado descritas en la Tabla~\ref{tab:verificaciones} fueron ejecutadas directamente tras los últimos cambios de código.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Evidencia de verificación ejecutada el 23 de noviembre de 2026}
+\label{tab:verificaciones}
+\begin{tabularx}{\linewidth}{@{}L{2.6cm}L{4.8cm}L{2.6cm}Y@{}}
+\toprule
+\textbf{Componente} & \textbf{Comando / Comprobación} & \textbf{Resultado} & \textbf{Observación exacta} \\
+\midrule
+Frontend lint y tipos & \texttt{corepack pnpm lint} y \texttt{pnpm typecheck} & \textbf{Aprobado (0 errores)} & ESLint: 0 errores (1 advertencia previa en \path{AuthContext.tsx}); TypeScript \texttt{tsc -{}-noEmit}: 0 errores. \\
+\addlinespace[3pt]
+Frontend suite & \texttt{corepack pnpm test} & \textbf{294 ok, 0 fallos} & 295 casos totales; 294 aprobados (incluidos 4 nuevos en \path{tests/short-term-setup.test.cjs}), 1 E2E omitido condicionalmente. \\
+\addlinespace[3pt]
+Frontend build y ZIP pruebas & \texttt{pnpm build:pruebas} + \texttt{python} \path{scripts/package-pruebas.py} & \textbf{21/21 páginas y ZIP ok} & Paquete de 132 archivos ($\approx$5.2~MB), SHA-256 generado y verificado sin URLs locales ni productivas. \\
+\addlinespace[3pt]
+Backend infra & \texttt{python -m unittest discover -s test} y WSL \path{test_staging_delivery.py} & \textbf{23 ok (7 omit. Win); 9/9 WSL} & 30 casos en Windows (7 omitidos por requerir shell POSIX) y 9/9 aprobados en WSL Ubuntu, incluidos 8 tests nuevos en \path{test_short_term_infra.py}. \\
+\addlinespace[3pt]
+Backend \texttt{tdservice} & \texttt{unittest discover -s tests} (\texttt{ENVIRONMENT=test}, \texttt{FIREBASE\_ENABLED=false}) & \textbf{158 ok, 53 omit., 0 fallos} & 211 casos totales descubiertos; los 53 omitidos requieren \texttt{TEST\_POSTGRES\_URL} viva o shell POSIX. \\
+\addlinespace[3pt]
+Caddyfile y Workflows & \texttt{caddy validate} (Docker \texttt{caddy:2.8.4-alpine}) y \texttt{yaml.safe\_load} & \textbf{Valid configuration} & Cero advertencias tras formato con \texttt{caddy fmt}; sintaxis YAML válida en \path{ci-cd.yml} y \path{ci-pruebas.yml}. \\
+\addlinespace[3pt]
+Backend local E2E real (3.9) & \path{.\Levantar-Backend-Local.ps1}~\texttt{-Docker} & \textbf{Operativo en \texttt{:8082}} & PostgreSQL 17 inicializado (401 bancos activos), \path{/api/health} y \path{/api/health/subscriptions} en 200 OK, CORS \path{localhost:3000} activo y login válido de admin/proveedor/cliente. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Pendientes Externos y Pasos de Publicación}
+
+Para cerrar operativamente los puntos \textbf{3.7} y \textbf{3.8} en infraestructura real fuera de GitHub se requiere que la persona con acceso al panel DNS, al servidor de pruebas (\texttt{186.4.240.226}) y al cPanel de HostGator ejecute:
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=1.5pt, topsep=2pt]
+  \item \textbf{Activar HTTPS del API de pruebas (3.7):}
+  \begin{enumerate}[label=\alph*., itemsep=2pt]
+    \item Crear el registro DNS tipo \texttt{A} \path{api-pruebas.tiendabolsillo.com} apuntando a \texttt{186.4.240.226}.
+    \item En el router/firewall \texttt{pve} (\texttt{186.4.240.226}), reenviar TCP \texttt{80} y \texttt{443} hacia \texttt{192.168.1.11} (\texttt{dockersrv}).
+    \item En el servidor \texttt{dockersrv}, ejecutar \texttt{sh}~\path{infra/staging-https/apply-staging-https.sh} con la variable \texttt{STAGING\_UPSTREAM} correspondiente, cerrar la exposición pública directa del puerto \texttt{8083} y validar con \texttt{python}~\path{scripts/verify_staging_https.py}.
+  \end{enumerate}
+  \item \textbf{Publicar el sitio web de pruebas (3.8):}
+  \begin{enumerate}[label=\alph*., itemsep=2pt]
+    \item En \textbf{HostGator cPanel $\rightarrow$ Domains}, crear el subdominio \path{pruebas.tiendabolsillo.com} en un directorio independiente de \texttt{public\_html} y habilitar AutoSSL/Let's Encrypt.
+    \item Actualizar \path{.env.pruebas} a \path{https://api-pruebas.tiendabolsillo.com} cuando el paso 1 concluya, recompilar con \texttt{pnpm build:pruebas} + \texttt{python} \path{scripts/package-pruebas.py} y extraer \path{build/tiendabolsillo-web-pruebas.zip} en la carpeta del subdominio.
+    \item Añadir \path{https://pruebas.tiendabolsillo.com} a \texttt{CORS\_ALLOWED\_ORIGINS} en el backend de pruebas y ejecutar \texttt{pnpm verify:pruebas -{}- -{}-url https://pruebas.tiendabolsillo.com -{}-strict-headers}.
+  \end{enumerate}
+\end{enumerate}
+
+\end{document}

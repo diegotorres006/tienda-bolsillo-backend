@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: tienda-bolsillo-local-db
+    environment:
+      POSTGRES_USER: ${DB_USER:-admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-PostgresSecure123!}
+      POSTGRES_DB: ${DB_NAME:-mi_app_db}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - tb_local_pgdata:/var/lib/postgresql/data
+      - ./database:/repo/database:ro
+      - ./test:/repo/test:ro
+      - ./docker/local-db/init-local-db.sh:/docker-entrypoint-initdb.d/01-init-local-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-admin} -d ${DB_NAME:-mi_app_db}"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  tdservice:
+    build:
+      context: ./src/backend/tdservice
+      dockerfile: Dockerfile
+    container_name: tienda-bolsillo-local-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./src/backend/tdservice/local.env
+    environment:
+      ENVIRONMENT: local
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      FIREBASE_ENABLED: "false"
+      BACKGROUND_WORKERS_ENABLED: "false"
+      BUSINESS_EMAIL_WORKER_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8082:8083"
+    volumes:
+      - tb_local_uploads:/app/uploads
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/app/.venv/bin/python",
+          "-c",
+          "import urllib.request,json; d=json.loads(urllib.request.urlopen('http://127.0.0.1:8083/api/health',timeout=2).read()); raise SystemExit(0 if d.get('ok') else 1)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  tb_local_pgdata:
+  tb_local_uploads:

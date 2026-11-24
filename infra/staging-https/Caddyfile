@@ -1,0 +1,19 @@
+{
+	email {$ACME_EMAIL:infra@tiendabolsillo.com}
+}
+
+{$STAGING_API_DOMAIN:api-pruebas.tiendabolsillo.com} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy {$STAGING_UPSTREAM:127.0.0.1:8083} {
+		header_up X-Real-IP {remote_host}
+	}
+}

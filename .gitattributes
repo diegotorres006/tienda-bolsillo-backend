@@ -1,4 +1,7 @@
 test/localserver.sh text eol=lf
 scripts/deploy_staging.sh text eol=lf
+scripts/local-backend.sh text eol=lf
+docker/local-db/init-local-db.sh text eol=lf
+infra/staging-https/apply-staging-https.sh text eol=lf
 database/schema/esquema-base-antes-de-037.sql text eol=lf
 *.pdf binary
